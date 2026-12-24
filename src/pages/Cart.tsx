@@ -1,0 +1,88 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Icon, Qty, say, Spot } from '../bits.tsx'
+import { arrives, BOX, checkAddress, COUNTRIES, count, fillBox, makeOrder, money, packCount, PACKS, product, PRODUCTS, totals, type Address, type Cart, type Speed } from '../shop.ts'
+import { photo } from '../stage-ref.ts'
+import { changeQty, EMPTY, get, set, useSample, useShop } from '../store.ts'
+
+/** The packets that stand in the box being filled right now. */
+const boxed = (c: Cart) => { const all = PACKS.flatMap(p => Array<string>(c[p.id] ?? 0).fill(p.id)), full = Math.floor(all.length / BOX) * BOX; return (all.length > full ? all.slice(full) : all.slice(-BOX)).join(',') }
+const thumb = (id: string) => photo(product(id)!.kind === 'ware' ? `ware-${id}` : `pack-${id}`)
+
+export function CartPage() {
+  const { cart } = useShop(), lines = PRODUCTS.filter(p => cart[p.id]), t = totals(cart), n = packCount(cart), rest = (BOX - (n % BOX)) % BOX
+  return (
+    <section className="cart">
+      <div className="words">
+        <h1>{lines.length ? 'Your cart' : 'Your cart is empty'}</h1>
+        {!lines.length && <div className="act"><a className="loud" href="#/shop"><span>Pick a flavour</span></a><button type="button" className="quiet" onClick={() => set({ cart: fillBox({}) })}><span>Add two of each</span></button></div>}
+        {!!lines.length && <>
+          <ul className="lines">{lines.map(p => <li key={p.id}><a className="pic" href={`#/shop/${p.id}`} tabIndex={-1} aria-hidden="true"><img src={thumb(p.id)} alt="" /></a><a className="name" href={`#/shop/${p.id}`}>{p.name}</a><Qty n={cart[p.id]} min={0} name={p.name} set={q => { changeQty(p.id, q); say(q ? `${q} ${p.name}` : `${p.name} removed`) }} /><span className="price">{money(p.price * cart[p.id])}</span><button type="button" className="remove" aria-label={`Remove ${p.name}`} onClick={() => { changeQty(p.id, 0); say(`${p.name} removed`) }}><Icon d="M6 6l12 12M18 6L6 18" /></button></li>)}</ul>
+          <Sums cart={cart} />
+          <a className="loud wide" href="#/checkout"><span>Check out, {money(t.total)}</span></a>
+        </>}
+      </div>
+      <div className="box">
+        <Spot kind="carton" name="carton" data-items={boxed(cart)} />
+        {!!lines.length && <p className="fill">{t.free ? 'Delivery is free' : `${t.short} more ${t.short === 1 ? 'pack' : 'packs'} for free delivery`}{!!rest && n > 0 && <button type="button" className="quiet" onClick={() => { set({ cart: fillBox(cart) }); say('Box filled') }}><span>Fill the box</span></button>}</p>}
+      </div>
+    </section>
+  )
+}
+function Sums({ cart, speed = 'standard' }: { cart: Cart; speed?: Speed }) {
+  const t = totals(cart, speed)
+  return <dl className="sums"><dt>Goods</dt><dd>{money(t.goods)}</dd><dt>Delivery</dt><dd>{t.delivery ? money(t.delivery) : 'Free'}</dd><dt className="total">Total</dt><dd className="total">{money(t.total)}</dd></dl>
+}
+
+const FIELDS: [keyof Address, string, string, string][] = [['name', 'Full name', 'name', 'text'], ['email', 'Email', 'email', 'email'], ['street', 'Street and number', 'street-address', 'text'], ['city', 'Town or city', 'address-level2', 'text'], ['postcode', 'Postcode', 'postal-code', 'text']]
+/** True from pressing Place order until the order page is up. The cart is emptied there, so the form never flashes empty. */
+let fresh = false
+export function Checkout() {
+  const { cart, address: a, speed, pay } = useShop(), [tried, setTried] = useState(false), errors = tried ? checkAddress(a) : {}, form = useRef<HTMLFormElement>(null), t = totals(cart, speed), sent = useRef(false)
+  if (!count(cart) && !sent.current) return <section className="cart"><div className="words"><h1>Your cart is empty</h1><a className="loud" href="#/shop"><span>Pick a flavour</span></a></div></section>
+  const put = (k: keyof Address, v: string) => set({ address: { ...get().address, [k]: v.slice(0, 120) } })
+  const send = (e: FormEvent) => {
+    e.preventDefault(); if (sent.current) return
+    const wrong = Object.keys(checkAddress(a)); setTried(true)
+    if (wrong.length) { form.current!.querySelector<HTMLElement>(`[name="${wrong[0]}"]`)?.focus(); return }
+    sent.current = true; fresh = true; set({ order: makeOrder(cart, speed, Date.now(), Math.random()) }); location.replace('#/order')
+  }
+  return (
+    <section className="cart checkout">
+      <form className="words" ref={form} onSubmit={send} noValidate>
+        <h1>Checkout</h1>
+        <p className="notice">Demo checkout: no payment is taken and your details are not saved.<button type="button" className="quiet" onClick={useSample}><span>Use sample details</span></button></p>
+        <fieldset><legend>Deliver to</legend><div className="fields">
+          {FIELDS.map(([k, label, auto, type]) => <label key={k} className={k}><span>{label}</span><input name={k} type={type} autoComplete={auto} value={a[k]} onChange={e => put(k, e.target.value)} aria-invalid={!!errors[k]} aria-describedby={errors[k] ? `e-${k}` : undefined} />{errors[k] && <em id={`e-${k}`}>{errors[k]}</em>}</label>)}
+          <label className="country"><span>Country</span><select name="country" autoComplete="country-name" value={a.country} onChange={e => put('country', e.target.value)} aria-invalid={!!errors.country} aria-describedby={errors.country ? 'e-country' : undefined}><option value="">Choose</option>{COUNTRIES.map(c => <option key={c}>{c}</option>)}</select>{errors.country && <em id="e-country">{errors.country}</em>}</label>
+        </div></fieldset>
+        <fieldset><legend>Delivery</legend><div className="choices">
+          {(['standard', 'express'] as const).map(k => <label key={k}><input type="radio" name="speed" checked={speed === k} onChange={() => set({ speed: k })} /><span>{k === 'standard' ? 'Standard, 5 working days' : 'Express, 2 working days'}</span><b>{totals(cart, k).delivery ? money(totals(cart, k).delivery) : 'Free'}</b></label>)}
+        </div></fieldset>
+        <fieldset><legend>Payment</legend><div className="choices">
+          <label><input type="radio" name="pay" checked={pay === 'card'} onChange={() => set({ pay: 'card' })} /><span>Demo card ending 4242</span></label>
+          <label><input type="radio" name="pay" checked={pay === 'door'} onChange={() => set({ pay: 'door' })} /><span>Cash at the door</span></label>
+        </div></fieldset>
+        <button type="submit" className="loud wide"><span>Place order, {money(t.total)}</span></button>
+      </form>
+      <aside className="box" aria-label="Order summary"><Spot kind="carton" name="carton" data-items={boxed(cart)} /><Mini cart={cart} /><Sums cart={cart} speed={speed} /></aside>
+    </section>
+  )
+}
+const Mini = ({ cart }: { cart: Cart }) => <ul className="mini">{PRODUCTS.filter(p => cart[p.id]).map(p => <li key={p.id}><span>{cart[p.id]} × {p.name}</span><span>{money(p.price * cart[p.id])}</span></li>)}</ul>
+
+export function Placed() {
+  const { order } = useShop(), [now] = useState(() => order)
+  useEffect(() => { if (fresh) { fresh = false; set({ cart: {}, address: EMPTY }) } if (now) say(`Order ${now.number} placed`) }, [])
+  if (!now) return <section className="cart"><div className="words"><h1>No order yet</h1><a className="loud" href="#/shop"><span>Pick a flavour</span></a></div></section>
+  return (
+    <section className="cart placed">
+      <div className="words">
+        <h1>Order placed</h1>
+        <dl className="sums"><dt>Order</dt><dd>{now.number}</dd><dt>Arrives</dt><dd>{arrives(now).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</dd><dt className="total">Total</dt><dd className="total">{money(now.total)}</dd></dl>
+        <Mini cart={now.items} />
+        <div className="act"><a className="loud" href="#/cook"><span>Practise the pour</span></a><a className="quiet" href="#/shop"><span>Back to the shop</span></a></div>
+      </div>
+      <div className="box"><Spot kind="carton" name="carton" data-items={boxed(now.items)} data-shut="1" /></div>
+    </section>
+  )
+}

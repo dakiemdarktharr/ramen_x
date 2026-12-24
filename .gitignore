@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.html
+!index.html
+!tools/lab.html
+receipts/
+review-receipts/
+.vercel/
+.env*
+shots/
