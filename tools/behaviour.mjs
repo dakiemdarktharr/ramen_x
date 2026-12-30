@@ -1,7 +1,8 @@
-// node tools/behaviour.mjs [url]  uses the shop the way people do and stops at the first thing that is wrong
+// node tools/behaviour.mjs [url] [part of a scenario name]...  uses the shop the way people do and counts what was checked
+// LANES sets how many scenarios run at once. Exit code: 0 passed, 1 not passed, 2 nothing was run because the address or a name is wrong.
+import { choose, EXIT, run, summarise } from './gate.mjs'
 import { launch } from './shot.mjs'
-const base = process.argv[2] ?? 'http://localhost:5195/', b = await launch(); let n = 0, bad = 0
-const ok = (t, name, extra = '') => { n++; if (!t) { bad++; console.log('  FAILED', name, extra) } }
+const [base = 'http://localhost:5195/', ...selectors] = process.argv.slice(2); let b
 const open = async (hash = '', o = {}, seed) => {
   const c = await b.newContext({ viewport: { width: 1440, height: 900 }, ...o }), p = await c.newPage(); p.bad = []
   p.on('console', m => /error|warning/.test(m.type()) && p.bad.push(m.text().slice(0, 200))); p.on('pageerror', e => p.bad.push(e.message)); p.on('request', r => { if (!/^(data|blob|file):/.test(r.url()) && !r.url().startsWith(base.split('?')[0]) && !base.startsWith('http')) p.bad.push('asked for ' + r.url()) })
@@ -10,10 +11,18 @@ const open = async (hash = '', o = {}, seed) => {
 }
 const text = (p, s) => p.locator(s).first().innerText(), cartN = p => text(p, '.cartlink b'), h1 = p => text(p, 'main h1')
 const press = async (p, s) => { const l = p.locator(s).first(); await l.scrollIntoViewIfNeeded(); const r = await l.boundingBox(); await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2, { steps: 5 }); await p.mouse.down(); await p.mouse.up(); await p.waitForTimeout(150) }
-const settle = p => p.waitForTimeout(1150)
-const end = async (p, name) => { ok(!p.bad.length, `${name}: clean console`, p.bad.join(' | ')); await p.context().close(); console.log('done', name) }
+/** Moves with the Tab key alone until the wanted thing has the focus. */
+const tabTo = async (p, s, most = 40) => { for (let i = 0; i < most; i++) { await p.keyboard.press('Tab'); if (await p.evaluate(s => !!document.activeElement?.matches(s), s)) return true } return false }
+/** Buys what is in the cart, starting on the cart page, with made-up details. */
+const checkOut = async (ok, p, how) => {
+  await p.click('.cart .loud.wide'); await p.waitForFunction(() => document.querySelector('main h1').innerText === 'Checkout', null, { timeout: 5000 }); await p.click('.checkout .loud'); ok(await p.locator('.fields em').count() === 6, `${how}: an empty form is refused`)
+  await p.click('.notice .quiet'); const total = await text(p, '.sums dd.total'); await p.click('.checkout .loud'); await settle(p); ok(await h1(p) === 'Order placed', `${how}: order placed`, await h1(p)); ok(await text(p, '.sums dd.total') === total, `${how}: the order costs what the checkout said`, total); ok(await cartN(p) === '0', `${how}: cart is empty afterwards`)
+}
+/** Gives a page change its usual time, and a slow computer as long as the change is still on the screen. */
+const settle = async p => { await p.waitForTimeout(1150); await p.waitForFunction(() => document.querySelector('.curtain').hidden && !document.querySelector('main.leaving'), null, { timeout: 15000 }) }
+const end = async (ok, p, name) => { ok(!p.bad.length, `${name}: clean console`, p.bad.join(' | ')); await p.context().close() }
 const parts = {
-  async 'buying with only a mouse'() {
+  async 'buying with only a mouse'(ok) {
     const p = await open(); await press(p, '.flavours button:nth-child(3)'); await settle(p); ok(/Crab/.test(await text(p, '.pick .name')), 'flavour changes'); await press(p, '.pick .loud'); await p.waitForTimeout(900); ok(await cartN(p) === '1', 'hero adds')
     await press(p, 'nav.pill a:nth-child(1)'); await settle(p); ok(await h1(p) === 'Shop', 'shop opens'); await press(p, '[data-cell=scallion-lime] .add'); ok(await cartN(p) === '2', 'wall adds'); ok(/shop$/.test(p.url()), 'adding does not leave the shop')
     await press(p, '[data-cell=lemongrass-beef] .spot'); await settle(p); ok(/Lemongrass/.test(await h1(p)), 'whole block opens the product'); await press(p, '.qty button:last-child'); await press(p, '.qty button:last-child'); ok(/\$12\.60/.test(await text(p, '.act .loud')), 'price follows how many'); await press(p, '.act .loud'); ok(await cartN(p) === '5', 'adds three')
@@ -22,35 +31,51 @@ const parts = {
     await press(p, '.fill .quiet'); ok(/free/i.test(await text(p, '.fill')), 'box filled'); ok(await cartN(p) === '12', 'a dozen', await cartN(p)); const total = await text(p, '.sums dd.total')
     await press(p, '.cart .loud.wide'); await settle(p); ok(await h1(p) === 'Checkout', 'checkout opens'); await press(p, '.checkout .loud'); ok(await p.locator('.fields em').count() === 6, 'six errors'); ok(await p.evaluate(() => document.activeElement.name === 'name'), 'first error is focused'); ok(await p.evaluate(() => document.activeElement.getBoundingClientRect().top > 80), 'and not under the header')
     await press(p, '.notice .quiet'); ok(await p.locator('.fields em').count() === 0, 'sample fills the form'); await press(p, '.choices label:has-text("Express")'); await press(p, '.checkout .loud'); await settle(p); ok(await h1(p) === 'Order placed', 'order placed'); ok(await cartN(p) === '0', 'cart is empty'); ok(await text(p, '.sums dd.total') !== total, 'express counted')
-    ok(await p.evaluate(() => !/rivera|kettle|example|bristol/i.test(JSON.stringify(localStorage))), 'nothing personal is kept'); await p.waitForTimeout(2600); await p.reload(); await p.waitForTimeout(3500); ok(await h1(p) === 'Order placed', 'order survives a refresh'); await p.goBack(); await p.waitForTimeout(1500); ok(!/Checkout/.test(await h1(p)), 'back does not return to a paid checkout', await h1(p)); await end(p, 'buying with only a mouse')
+    ok(await p.evaluate(() => !/rivera|kettle|example|bristol/i.test(JSON.stringify(localStorage))), 'nothing personal is kept'); await p.waitForTimeout(2600); await p.reload(); await p.waitForTimeout(3500); ok(await h1(p) === 'Order placed', 'order survives a refresh'); await p.goBack(); await p.waitForTimeout(1500); ok(!/Checkout/.test(await h1(p)), 'back does not return to a paid checkout', await h1(p)); await end(ok, p, 'buying with only a mouse')
   },
-  async 'pulling noodles and quick changes'() {
+  async 'pulling noodles and quick changes'(ok) {
     const p = await open(); await p.waitForTimeout(1500); await p.mouse.move(300, 300, { steps: 3 }); ok(await p.locator('.word.near').count() === 1, 'grab hand over the noodles'); await p.mouse.down(); await p.mouse.move(100, 200, { steps: 6 }); ok(await p.evaluate(() => document.documentElement.classList.contains('pulling')), 'pulling'); await p.mouse.up(); ok(await p.evaluate(() => !document.documentElement.classList.contains('pulling')), 'let go')
     for (let i = 6; i; i--) { await p.locator('.flavours button').nth(i - 1).click(); await p.waitForTimeout(60) } await settle(p); ok(/Burnt/.test(await text(p, '.pick .name')), 'last flavour wins')
-    for (const s of [1, 2, 3, 1, 2]) { await p.locator(`nav.pill a:nth-child(${s})`).click(); await p.waitForTimeout(110) } await p.waitForTimeout(2600); ok(/Boil/.test(await h1(p)), 'fast page changes end on the last one', await h1(p)); ok(await p.locator('.curtain:not([hidden])').count() === 0, 'curtain is gone'); await end(p, 'pulling noodles and quick changes')
+    for (const s of [1, 2, 3, 1, 2]) { await p.locator(`nav.pill a:nth-child(${s})`).click(); await p.waitForTimeout(110) } await p.waitForTimeout(2600); ok(/Boil/.test(await h1(p)), 'fast page changes end on the last one', await h1(p)); ok(await p.locator('.curtain:not([hidden])').count() === 0, 'curtain is gone'); await end(ok, p, 'pulling noodles and quick changes')
   },
-  async 'keyboard and history'() {
+  async 'keyboard and history'(ok) {
     const p = await open(); await p.keyboard.press('Tab'); ok(await p.evaluate(() => document.activeElement.className === 'skip'), 'skip link first'); await p.keyboard.press('Enter'); await p.focus('.flavours [aria-checked=true]'); await p.keyboard.press('ArrowRight'); ok(/Lemongrass/.test(await text(p, '.pick .name')), 'arrows change flavour')
-    await p.focus('nav.pill a'); await p.keyboard.press('Enter'); await settle(p); await p.evaluate(() => scrollTo(0, 500)); await p.waitForTimeout(200); await p.focus('[data-cell=scallion-lime] a'); await p.keyboard.press('Enter'); await settle(p); ok(await p.evaluate(() => scrollY) === 0, 'new page starts at the top'); await p.goBack(); await settle(p); ok(Math.abs(await p.evaluate(() => scrollY) - 500) < 160, 'back returns to the same place', await p.evaluate(() => scrollY)); await p.goForward(); await settle(p); ok(/Scallion/.test(await h1(p)), 'forward'); await end(p, 'keyboard and history')
+    await p.focus('nav.pill a'); await p.keyboard.press('Enter'); await settle(p); await p.evaluate(() => scrollTo(0, 500)); await p.waitForTimeout(200); await p.focus('[data-cell=scallion-lime] a'); await p.keyboard.press('Enter'); await settle(p); ok(await p.evaluate(() => scrollY) === 0, 'new page starts at the top'); await p.goBack(); await settle(p); ok(Math.abs(await p.evaluate(() => scrollY) - 500) < 160, 'back returns to the same place', await p.evaluate(() => scrollY)); await p.goForward(); await settle(p); ok(/Scallion/.test(await h1(p)), 'forward'); await end(ok, p, 'keyboard and history')
   },
-  async 'links that are typed or broken'() {
-    const p = await open('#/shop/miso-corn-butter'); ok(/Miso/.test(await h1(p)), 'product link'); for (const [h, t] of [['#/shop/%E0%A4%A', /eaten/], ['#/shop/constructor', /eaten/], ['#/cook/bowl', /eaten|Boil/], ['#/checkout', /empty/], ['#/order', /No order/], ['#/shop?show=zzz', /Shop/], ['#/shop?show=vegan', /Shop/], ['#/x/<img src=x onerror=alert(1)>', /eaten/]]) { await p.evaluate(h => { location.hash = h }, h); await p.waitForTimeout(1300); ok(t.test(await h1(p)), h, await h1(p)) } await end(p, 'links that are typed or broken')
+  async 'buying with only the keyboard'(ok) {
+    const p = await open(), focused = () => p.evaluate(() => document.activeElement.name), type = async (name, v) => { await p.keyboard.press('Tab'); ok(await focused() === name, `tab reaches ${name}`, await focused()); await p.keyboard.type(v) }
+    ok(await tabTo(p, '.pick .loud'), 'tab reaches the add button'); await p.keyboard.press('Enter'); await p.waitForTimeout(300); ok(await cartN(p) === '1', 'Enter adds'); await p.keyboard.press('Space'); await p.waitForTimeout(300); ok(await cartN(p) === '2', 'Space adds')
+    await p.focus('.cartlink'); await p.keyboard.press('Enter'); await settle(p); ok(/Your cart/.test(await h1(p)), 'cart opens'); ok(await tabTo(p, '.qty button:last-child'), 'tab reaches one more'); await p.keyboard.press('Enter'); ok(await cartN(p) === '3', 'one more')
+    ok(await tabTo(p, '.cart .loud.wide'), 'tab reaches check out'); await p.keyboard.press('Enter'); await settle(p); ok(await h1(p) === 'Checkout', 'checkout opens'); ok(await tabTo(p, '.notice .quiet'), 'tab reaches the form')
+    await type('name', 'Test Person'); await p.keyboard.press('Enter'); ok(await p.locator('.fields em').count() === 5, 'Enter in a half-filled form shows five errors', await p.locator('.fields em').count()); ok(await focused() === 'email', 'the first error is focused', await focused()); await p.keyboard.type('test@example.com')
+    await type('street', '1 Test Street'); await type('city', 'Testville'); await type('postcode', 'TE1 1ST'); await type('country', 'Vietnam'); ok(await p.locator('[name=country]').inputValue() === 'Vietnam', 'country is chosen by typing'); ok(await p.locator('.fields em').count() === 0, 'every error is cleared')
+    await p.keyboard.press('Tab'); await p.keyboard.press('ArrowDown'); ok(await p.evaluate(() => /Express/.test(document.activeElement.closest('label').innerText) && document.activeElement.checked), 'arrows choose express'); const total = await text(p, '.sums dd.total')
+    ok(await tabTo(p, '.checkout .loud'), 'tab reaches place order'); await p.keyboard.press('Enter'); await settle(p); ok(await h1(p) === 'Order placed', 'order placed'); ok(await text(p, '.sums dd.total') === total, 'the order costs what the checkout said'); ok(await cartN(p) === '0', 'cart is empty')
+    ok(await p.evaluate(() => !/test person|example|testville|te1/i.test(JSON.stringify(localStorage))), 'nothing personal is kept'); await end(ok, p, 'buying with only the keyboard')
   },
-  async 'damaged storage'() {
-    const p = await open('#/cart', {}, { 'hup:cart:1': '{"burnt-garlic":"9","bowl":2,"evil":1}', 'hup:order:1': '{{{' }); ok(await cartN(p) === '2', 'only the good line is kept'); await end(p, 'damaged storage')
+  async 'links that are typed or broken'(ok) {
+    const p = await open('#/shop/miso-corn-butter'); ok(/Miso/.test(await h1(p)), 'product link'); for (const [h, t] of [['#/shop/%E0%A4%A', /eaten/], ['#/shop/constructor', /eaten/], ['#/cook/bowl', /eaten|Boil/], ['#/checkout', /empty/], ['#/order', /No order/], ['#/shop?show=zzz', /Shop/], ['#/shop?show=vegan', /Shop/], ['#/x/<img src=x onerror=alert(1)>', /eaten/]]) { await p.evaluate(h => { location.hash = h }, h); await p.waitForTimeout(1300); ok(t.test(await h1(p)), h, await h1(p)) } await end(ok, p, 'links that are typed or broken')
   },
-  async 'cooking'() {
-    const p = await open('#/cook'); await press(p, '.cookpage .loud'); await p.waitForTimeout(5600); ok(/2:5\d/.test(await h1(p)), 'clock runs', await h1(p)); await press(p, '.cookpage .loud'); const a = await h1(p); await p.waitForTimeout(1400); ok(a === await h1(p), 'pause holds'); await press(p, '.cookpage .loud'); await press(p, '.cookpage .quiet'); await p.waitForTimeout(2800); ok(/slurp/.test(await h1(p)), 'skip finishes'); await press(p, '.cookpage .loud'); ok(await cartN(p) === '1', 'adds what was cooked'); await press(p, '.cookpage .quiet'); ok(/Boil/.test(await h1(p)), 'starts again'); await end(p, 'cooking')
+  async 'damaged storage'(ok) {
+    const p = await open('#/cart', {}, { 'hup:cart:1': '{"burnt-garlic":"9","bowl":2,"evil":1}', 'hup:order:1': '{{{' }); ok(await cartN(p) === '2', 'only the good line is kept'); await end(ok, p, 'damaged storage')
   },
-  async 'scrolling never plays backwards'() {
-    const p = await open(); const done = () => p.locator('.story li.done').count(); for (let i = 0; i < 16; i++) { await p.mouse.wheel(0, 170); await p.waitForTimeout(90) } await p.waitForTimeout(8500); const a = await done(); ok(a === 4, 'the bowl is finished', a); for (let i = 0; i < 16; i++) { await p.mouse.wheel(0, -170); await p.waitForTimeout(40) } ok(await done() === 4, 'still finished after scrolling up'); await end(p, 'scrolling never plays backwards')
+  async 'cooking'(ok) {
+    const p = await open('#/cook'); await press(p, '.cookpage .loud'); await p.waitForTimeout(5600); ok(/2:5\d/.test(await h1(p)), 'clock runs', await h1(p)); await press(p, '.cookpage .loud'); const a = await h1(p); await p.waitForTimeout(1400); ok(a === await h1(p), 'pause holds'); await press(p, '.cookpage .loud'); await press(p, '.cookpage .quiet'); await p.waitForTimeout(2800); ok(/slurp/.test(await h1(p)), 'skip finishes'); await press(p, '.cookpage .loud'); ok(await cartN(p) === '1', 'adds what was cooked'); await press(p, '.cookpage .quiet'); ok(/Boil/.test(await h1(p)), 'starts again'); await end(ok, p, 'cooking')
   },
-  async 'no 3D, calm and small screens'() {
-    const f = await open('#/', { query: '?flat' }); ok(await f.evaluate(() => document.documentElement.classList.contains('flat') && [...document.querySelectorAll('.still')].filter(i => i.getBoundingClientRect().height > 20).length > 6), 'still pictures'); await f.evaluate(() => { location.hash = '#/cart' }); await settle(f); await f.click('.cart .quiet'); ok(await cartN(f) === '12', 'shop works flat'); await end(f, 'flat')
-    const c = await open('#/', { reducedMotion: 'reduce' }); await c.click('.pick .loud'); await c.click('.cartlink'); await c.waitForTimeout(300); ok(/Your cart/.test(await h1(c)), 'calm pages change at once'); await end(c, 'calm')
-    const p = await open('#/', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); for (const w of [320, 360, 390, 600, 768, 1024, 1280]) for (const h of ['#/', '#/shop', '#/shop/lemongrass-beef', '#/cook', '#/cart', '#/checkout', '#/about']) { await p.setViewportSize({ width: w, height: 800 }); await p.evaluate(h => { location.hash = h }, h); await p.waitForTimeout(60); await p.waitForFunction(() => document.querySelector('.curtain').hidden); const o = await p.evaluate(() => { const r = [...document.querySelectorAll('main a, main button, main h1, main h2, header a')].filter(e => { const b = e.getBoundingClientRect(); return b.width && (b.right > innerWidth + 1 || b.left < -1) }).map(e => e.textContent.slice(0, 20)); return [document.documentElement.scrollWidth - innerWidth, r.join()] }); ok(o[0] <= 0 && !o[1], `fits ${w} ${h}`, o) } await end(p, 'small')
+  async 'scrolling never plays backwards'(ok) {
+    const p = await open(); const done = () => p.locator('.story li.done').count(); for (let i = 0; i < 16; i++) { await p.mouse.wheel(0, 170); await p.waitForTimeout(90) } await p.waitForFunction(() => document.querySelectorAll('.story li.done').length === 4, null, { timeout: 60000 }).catch(() => {}); const a = await done(); ok(a === 4, 'the bowl is finished', a); for (let i = 0; i < 16; i++) { await p.mouse.wheel(0, -170); await p.waitForTimeout(40) } ok(await done() === 4, 'still finished after scrolling up'); await end(ok, p, 'scrolling never plays backwards')
+  },
+  async 'no 3D'(ok) {
+    const f = await open('#/', { query: '?flat' }); ok(await f.evaluate(() => document.documentElement.classList.contains('flat') && [...document.querySelectorAll('.still')].filter(i => i.getBoundingClientRect().height > 20).length > 6), 'still pictures'); await f.evaluate(() => { location.hash = '#/cart' }); await settle(f); await f.click('.cart .quiet'); ok(await cartN(f) === '12', 'shop works flat'); await checkOut(ok, f, 'flat'); ok(await f.evaluate(() => document.querySelector('.stage canvas').hidden), 'flat: the 3D canvas stays hidden'); await end(ok, f, 'flat')
+  },
+  async 'calm'(ok) {
+    const c = await open('#/', { reducedMotion: 'reduce' }); await c.click('.pick .loud'); await c.click('.cartlink'); await c.waitForTimeout(300); ok(/Your cart/.test(await h1(c)), 'calm pages change at once'); await checkOut(ok, c, 'calm'); await end(ok, c, 'calm')
+  },
+  async 'small screens'(ok) {
+    const p = await open('#/', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); for (const w of [320, 360, 390, 600, 768, 1024, 1280]) for (const h of ['#/', '#/shop', '#/shop/lemongrass-beef', '#/cook', '#/cart', '#/checkout', '#/about']) { await p.setViewportSize({ width: w, height: 800 }); await p.evaluate(h => { location.hash = h }, h); await p.waitForTimeout(60); await p.waitForFunction(() => document.querySelector('.curtain').hidden); const o = await p.evaluate(() => { const r = [...document.querySelectorAll('main a, main button, main h1, main h2, header a')].filter(e => { const b = e.getBoundingClientRect(); return b.width && (b.right > innerWidth + 1 || b.left < -1) }).map(e => e.textContent.slice(0, 20)); return [document.documentElement.scrollWidth - innerWidth, r.join()] }); ok(o[0] <= 0 && !o[1], `fits ${w} ${h}`, o) } await end(ok, p, 'small')
   },
 }
-const names = Object.keys(parts), only = process.argv[3]; const run = async k => { try { await parts[k]() } catch (e) { bad++; console.log('  STOPPED', k, e.message.slice(0, 300)) } }
-const list = names.filter(k => !only || k.includes(only)), lane = async () => { while (list.length) await run(list.shift()) }
-await Promise.all([lane(), lane(), lane()]); await b.close(); console.log(`${n - bad} of ${n} checks passed`); process.exit(bad ? 1 : 0)
+const names = Object.keys(parts), { chosen, error } = choose(names, selectors), wrong = !/^(https?|file):/.test(base) || !URL.canParse(base) ? `${JSON.stringify(base)} is not an address. The address comes first, then the scenario names.` : error
+if (wrong) { console.error(wrong); process.exit(EXIT.selection) }
+b = await launch(); const result = summarise(await run(parts, chosen, { lanes: Number(process.env.LANES) || 3 }), names.length)
+await b.close(); console.log(result.text); process.exit(result.code)

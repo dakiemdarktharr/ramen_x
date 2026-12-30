@@ -1,0 +1,25 @@
+// Runs the real command, with a fake browser behind it.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+const root = fileURLToPath(new URL('..', import.meta.url)), URL_ = 'http://127.0.0.1:9/'
+const cli = (...args) => { const r = spawnSync(process.execPath, ['--import', './tools/fake-browser.mjs', 'tools/behaviour.mjs', ...args], { cwd: root, encoding: 'utf8', timeout: 30_000, env: { ...process.env, CHROME: 'unused' } }); return { code: r.status, all: r.stdout + r.stderr } }
+const NAMES = ['buying with only a mouse', 'pulling noodles and quick changes', 'keyboard and history', 'buying with only the keyboard', 'links that are typed or broken', 'damaged storage', 'cooking', 'scrolling never plays backwards', 'no 3D', 'calm', 'small screens']
+const refused = (r, selector) => {
+  assert.equal(r.code, 2, r.all); assert.doesNotMatch(r.all, /BROWSER LAUNCHED/); assert.doesNotMatch(r.all, /checks passed|PASSED/)
+  assert.ok(r.all.includes(JSON.stringify(selector)), r.all); for (const n of NAMES) assert.ok(r.all.includes(`  ${n}`), `${n} is listed`)
+}
+
+test('a mistyped name is refused before the browser opens, and the real names are listed', () => refused(cli(URL_, 'keybord'), 'keybord'))
+test('one wrong name among right ones refuses the whole run', () => { const r = cli(URL_, 'keyboard', 'keybord', 'calm'); refused(r, 'keybord'); assert.ok(!r.all.includes('"calm"')) })
+test('every wrong name is reported, not only the first', () => { const r = cli(URL_, 'one-typo', 'two-typo'); refused(r, 'one-typo'); refused(r, 'two-typo') })
+test('an empty name does not quietly mean everything', () => refused(cli(URL_, ''), ''))
+test('a name in the place of the address is refused', () => { const r = cli('keyboard'); assert.equal(r.code, 2, r.all); assert.match(r.all, /"keyboard" is not an address/); assert.doesNotMatch(r.all, /BROWSER LAUNCHED/) })
+test('part of a name picks every scenario that contains it, and an error before the first check fails the run', () => {
+  const r = cli(URL_, 'keyboard'); assert.equal(r.code, 1, r.all); assert.match(r.all, /BROWSER LAUNCHED/)
+  assert.match(r.all, /Scenarios: 2 of 11 selected, 2 started, 0 completed, 2 failed/); assert.match(r.all, /Checks: 0 made, 0 passed, 0 failed/); assert.match(r.all, /NOT PASSED:\n {2}keyboard and history: stopped, the fake browser opens no pages/)
+})
+test('without a name every scenario is started and accounted for', () => {
+  const r = cli(URL_); assert.equal(r.code, 1, r.all); assert.match(r.all, /Scenarios: 11 of 11 selected, 11 started, 0 completed, 11 failed/); for (const n of NAMES) assert.ok(r.all.includes(`stopped ${n}: 0 passed, 0 failed`), n)
+})
