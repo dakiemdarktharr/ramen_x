@@ -255,7 +255,7 @@ legend { font-size: 30px; margin-bottom: 16px; }
   .dozen { padding: 64px 16px 40px; } .dozen .spot { height: 320px; }
   .shelf-head { flex-direction: column; align-items: start; padding: 88px 16px 20px; }
   .item { min-height: 0; padding: 72px 16px 40px; gap: 32px; } .item .words { gap: 16px; } .item .show { order: -1; min-height: 0; height: 300px; } .show .dish, .turn { left: -2%; } .item h1 { font-size: 40px; } .says { font-size: var(--body); } .crumb { display: none; }
-  .item .act { flex-wrap: nowrap; width: 100%; } .item .act .loud { flex: 1; padding: 0 12px; }
+  .item .act { width: 100%; } .item .act .loud { flex: 1; padding: 0 12px; }
   .label { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 36px 20px; padding: 48px 16px 56px; } .label .table { grid-column: 1 / -1; grid-row: 2; } .label li, .label dl { font-size: var(--body); } .label .quiet { padding: 0 16px; white-space: normal; }
   .label.one { grid-template-columns: 1fr; } .label h2 { font-size: 24px; margin-bottom: 12px; }
   .next { padding: 32px 16px; } .next > span { font-size: 36px; } .next .spot { height: 260px; }
