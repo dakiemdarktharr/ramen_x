@@ -25,6 +25,10 @@ const spring = (v: { x: number; v: number }, to: number, dt: number, k = 180, c 
 
 export class Stage {
   private st; private W = 0; private H = 0; private raf = 0; private last = 0; private slow = 0; private ratio = 2
+  /** 0 is full quality, 1 is one pixel per CSS pixel, 2 is fewer and a coarse shadow. It only goes up, so a slow computer does not swing between two sizes. */
+  private level = 0
+  /** What the last picture showed, and whether something in it has changed in a way that does not show in its place or size. */
+  private drawn = ''; private stirred = true
   private actors = new Map<string, Actor>(); private flying: { obj: THREE.Object3D; from: Pose; to: () => Pose; t0: number; dur: number; done: () => void }[] = []
   private mats = new Map<string, THREE.Material[]>()
   private word: NoodleWord
@@ -39,7 +43,7 @@ export class Stage {
   constructor(private canvas: HTMLCanvasElement) {
     this.st = studio(canvas); this.word = new NoodleWord(paint); this.resize()
     addEventListener('resize', () => { this.resize(); this.wake() }); addEventListener('scroll', () => this.wake(), { passive: true })
-    document.addEventListener('visibilitychange', () => this.wake()); canvas.addEventListener('webglcontextrestored', () => this.wake())
+    for (const [on, what] of [[document, 'visibilitychange'], [canvas, 'webglcontextrestored']] as const) on.addEventListener(what, () => { this.stirred = true; this.wake() })
     addEventListener('focusin', () => this.wake()); addEventListener('focusout', () => this.wake())
     addEventListener('pointermove', e => { const n = performance.now(), m = this.mouse, dt = Math.max(8, n - m.t) / 1000, x = e.clientX, y = e.clientY + scrollY; for (const a of this.actors.values()) a.point?.(x, y, m.moved ? (x - m.x) / dt : 0, m.moved ? (y - m.y) / dt : 0); this.mouse = { x, y, t: n, moved: true }; this.wake() }, { passive: true })
     document.addEventListener('pointerleave', () => { this.mouse = { x: -1e5, y: -1e5, t: 0, moved: false }; this.wake() })
@@ -50,14 +54,20 @@ export class Stage {
     const rest = () => new Promise<void>(r => setTimeout(r, 0)), g = new THREE.Group(); g.position.set(0, 1e4, 0)
     for (const p of PACKS) { this.mats.set(p.id, packMaterials(p, printPack(p, photos.get(p.id) ?? null))); await rest(); g.add(fullBowl(p)); await rest(); once(`cook:${p.cut}`, () => cookGeometry(p.cut)); await rest(); const m = new THREE.Mesh(packGeometry(), this.mats.get(p.id)); g.add(m); for (const q of this.mats.get(p.id)!) { const t = (q as THREE.MeshPhysicalMaterial).map; if (t) this.st.gl.initTexture(t) } await rest() }
     const c = new Cook(PACKS[0]); c.show(3.5, 0); g.add(c.group, buildCarton().group, this.word.mesh.clone()); this.word.build(1); await rest()
-    g.traverse(o => { o.frustumCulled = false }); this.st.scene.add(g); await this.st.gl.compileAsync(this.st.scene, this.st.cam); this.st.gl.render(this.st.scene, this.st.cam); this.st.scene.remove(g); c.dispose()
+    g.traverse(o => { o.frustumCulled = false }); this.st.scene.add(g); await this.st.gl.compileAsync(this.st.scene, this.st.cam); this.st.gl.render(this.st.scene, this.st.cam); this.st.scene.remove(g) // `c` is not disposed: that would throw away the programs that were just compiled
     g.traverse(o => { o.frustumCulled = true })
   }
 
   private resize() {
     const r = document.documentElement; this.W = r.clientWidth; this.H = innerHeight + PAD * 2
-    this.ratio = Math.min(devicePixelRatio, this.slow > 1 ? 1 : this.W < 700 ? 1.75 : 2); this.st.gl.setPixelRatio(this.ratio); this.st.gl.setSize(this.W, this.H, false)
+    this.ratio = Math.min(devicePixelRatio, this.level > 1 ? 0.6 : this.level ? 1 : this.W < 700 ? 1.75 : 2); this.st.gl.setPixelRatio(this.ratio); this.st.gl.setSize(this.W, this.H, false)
     this.canvas.style.width = `${this.W}px`; this.canvas.style.height = `${this.H}px`; this.st.frame(this.W, this.H)
+  }
+  /** Drawing has been too slow for a while: draws fewer pixels from now on. */
+  private ease() {
+    this.level = this.ratio > 1 ? 1 : 2; this.slow = 0
+    if (this.level > 1) { const { shadow } = this.st.key; shadow.mapSize.set(512, 512); shadow.map?.dispose(); shadow.map = null }
+    this.resize()
   }
   private box(el: Element): Box { const r = el.getBoundingClientRect(), y = r.top + scrollY; return { x: r.left + r.width / 2 - this.W / 2, y: -(y + r.height / 2), w: r.width, h: r.height, top: -y, bottom: -(y + r.height) } }
   private world(x: number, y: number) { return { x: x - this.W / 2, y: -y } }
@@ -164,8 +174,8 @@ export class Stage {
       frame(this: Actor, dt, now, b) {
         const key = this.el.dataset.key!, want = this.el.dataset.id!, to = stage.cookTo.get(key) ?? HOVER
         if (want !== c.pack.id) { g.remove(c.group); c.dispose(); c = new Cook(findPack(want)!); g.add(c.group) }
-        now_ = stage.calm || to < now_ ? to : Math.min(to, now_ + dt / SECS[Math.min(3, Math.floor(now_ + 1e-6))])
-        if (stepOf(now_) !== stepOf(stage.cookNow.get(key) ?? 0)) stage.onCook?.(key, stepOf(now_)); stage.cookNow.set(key, now_); c.show(now_, now / 1000)
+        const was = now_; now_ = stage.calm || to < now_ ? to : Math.min(to, now_ + dt / SECS[Math.min(3, Math.floor(now_ + 1e-6))])
+        if (stepOf(now_) !== stepOf(stage.cookNow.get(key) ?? 0)) stage.onCook?.(key, stepOf(now_)); stage.cookNow.set(key, now_); c.show(now_, now / 1000); if (now_ !== was) stage.stirred = true
         const s = Math.min(b.w / 2.7, b.h / 3.3); g.position.set(b.x, b.bottom + s * 1.12, 60); g.scale.setScalar(s); g.rotation.set(0.56, 0, 0)
         return now_ !== to
       },
@@ -218,12 +228,16 @@ export class Stage {
   private loop = (now: number) => {
     this.raf = 0; if (document.hidden) return
     const gap = this.last ? now - this.last : 16; this.last = now; const dt = Math.min(0.05, gap / 1000), top = scrollY - PAD, seen = [scrollY - 260, scrollY + innerHeight + 260]
-    let busy = false
-    for (const a of this.actors.values()) { const r = a.el.getBoundingClientRect(), y = r.top + scrollY, on = y + r.height > seen[0] && y < seen[1] && r.width > 0; a.obj.visible = on; if (!on) continue; if (a.frame(dt, now, this.box(a.el))) busy = true }
+    if (this.slow > 1 && this.level < 2) this.ease()
+    let busy = false, see = `${top} ${this.W} ${this.H} ${this.ratio}`
+    for (const [k, a] of this.actors) { const r = a.el.getBoundingClientRect(), y = r.top + scrollY, on = y + r.height > seen[0] && y < seen[1] && r.width > 0; a.obj.visible = on; if (!on) continue; const b = this.box(a.el), { id, items, shut } = a.el.dataset; see += ` ${k} ${b.x} ${b.y} ${b.w} ${b.h} ${id} ${items} ${shut}`; if (a.frame(dt, now, b)) busy = true }
     for (const f of [...this.flying]) { const k = clamp((now - f.t0) / f.dur, 0, 1), q = inOut(k), to = f.to(), m = f.obj; m.position.set(lerp(f.from.x, to.x, q), lerp(f.from.y, to.y, q) + Math.sin(k * Math.PI) * 90, lerp(f.from.z, to.z, q)); m.scale.setScalar(lerp(f.from.s, to.s, q)); m.rotation.set(lerp(f.from.rx, to.rx, q), lerp(f.from.ry, to.ry, q), to.rz * q); busy = true; if (k >= 1) { this.flying.splice(this.flying.indexOf(f), 1); f.done() } }
-    const { gl, cam, scene, light } = this.st, cy = -(top + this.H / 2); cam.position.y = cy; light(0, Math.round(cy / 40) * 40)
-    this.canvas.style.transform = `translate3d(0,${top}px,0)`; gl.render(scene, cam)
+    if (busy || this.stirred || see !== this.drawn) { // a pointer that only passes by changes nothing, so nothing is drawn
+      const { gl, cam, scene, light } = this.st, cy = -(top + this.H / 2); cam.position.y = cy; light(0, Math.round(cy / 40) * 40)
+      this.canvas.style.transform = `translate3d(0,${top}px,0)`; gl.render(scene, cam)
+    }
+    this.drawn = see; this.stirred = busy // the frame in which something comes to rest is drawn too
     if (now < this.until) busy = true
-    if (busy) { this.slow = gap > 34 ? this.slow + 0.04 : Math.max(0, this.slow - 0.01); if (this.slow > 1 && this.ratio > 1) this.resize(); this.raf = requestAnimationFrame(this.loop) }
+    if (busy) { this.slow = gap > (this.ratio > 1 ? 34 : 50) ? this.slow + 0.04 : Math.max(0, this.slow - 0.01); this.raf = requestAnimationFrame(this.loop) }
   }
 }
