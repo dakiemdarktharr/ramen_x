@@ -1,8 +1,9 @@
 // node tools/shot.mjs <outdir> <name~url~WxH[~js]>...  screenshots to look at, not a test
 import { chromium } from 'playwright-core'
 import { readdirSync } from 'node:fs'
-const root = `${process.env.LOCALAPPDATA}/ms-playwright`, dir = readdirSync(root).filter(d => /^chromium-\d+$/.test(d)).sort().at(-1)
-export const launch = () => chromium.launch({ executablePath: process.env.CHROME || `${root}/${dir}/chrome-win64/chrome.exe`, args: ['--use-angle=d3d11', '--allow-file-access-from-files'] })
+// The newest Chromium that Playwright has put on this computer, looked up only when a browser is wanted. ANGLE=d3d11-warp draws without a graphics card.
+const installed = () => { const root = `${process.env.LOCALAPPDATA}/ms-playwright`, dir = readdirSync(root).filter(d => /^chromium-\d+$/.test(d)).sort().at(-1); return `${root}/${dir}/chrome-win64/chrome.exe` }
+export const launch = () => chromium.launch({ executablePath: process.env.CHROME || installed(), args: [`--use-angle=${process.env.ANGLE || 'd3d11'}`, '--allow-file-access-from-files'] })
 if (process.argv[1].endsWith('shot.mjs')) {
   const [out, ...jobs] = process.argv.slice(2), b = await launch()
   await Promise.all(jobs.map(async j => {
