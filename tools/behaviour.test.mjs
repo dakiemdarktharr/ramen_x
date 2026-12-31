@@ -18,8 +18,9 @@ test('an empty name does not quietly mean everything', () => refused(cli(URL_, '
 test('a name in the place of the address is refused', () => { const r = cli('keyboard'); assert.equal(r.code, 2, r.all); assert.match(r.all, /"keyboard" is not an address/); assert.doesNotMatch(r.all, /BROWSER LAUNCHED/) })
 test('part of a name picks every scenario that contains it, and an error before the first check fails the run', () => {
   const r = cli(URL_, 'keyboard'); assert.equal(r.code, 1, r.all); assert.match(r.all, /BROWSER LAUNCHED/)
-  assert.match(r.all, /Scenarios: 2 of 11 selected, 2 started, 0 completed, 2 failed/); assert.match(r.all, /Checks: 0 made, 0 passed, 0 failed/); assert.match(r.all, /NOT PASSED:\n {2}keyboard and history: stopped, the fake browser opens no pages/)
+  assert.match(r.all, new RegExp(`Scenarios: 2 of ${NAMES.length} selected, 2 started, 0 completed, 2 failed`)); assert.match(r.all, /Checks: 0 made, 0 passed, 0 failed/); assert.match(r.all, /NOT PASSED:\n {2}keyboard and history: stopped, the fake browser opens no pages/)
 })
 test('without a name every scenario is started and accounted for', () => {
-  const r = cli(URL_); assert.equal(r.code, 1, r.all); assert.match(r.all, /Scenarios: 11 of 11 selected, 11 started, 0 completed, 11 failed/); for (const n of NAMES) assert.ok(r.all.includes(`stopped ${n}: 0 passed, 0 failed`), n)
+  const r = cli(URL_); assert.equal(r.code, 1, r.all); assert.match(r.all, new RegExp(`Scenarios: ${NAMES.length} of ${NAMES.length} selected, ${NAMES.length} started, 0 completed, ${NAMES.length} failed`)); for (const n of NAMES) assert.ok(r.all.includes(`stopped ${n}: 0 passed, 0 failed`), n)
 })
+test('every scenario has a browser of its own, and every browser is closed', () => { const r = cli(URL_), n = w => r.all.split(w).length - 1; assert.equal(n('BROWSER LAUNCHED'), NAMES.length, r.all); assert.equal(n('BROWSER CLOSED'), NAMES.length, r.all) })

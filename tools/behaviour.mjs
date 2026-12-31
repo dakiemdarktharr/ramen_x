@@ -37,7 +37,7 @@ const parts = {
   async 'pulling noodles and quick changes'(ok) {
     const p = await open(); await p.waitForTimeout(1500); await p.mouse.move(300, 300, { steps: 3 }); ok(await p.locator('.word.near').count() === 1, 'grab hand over the noodles'); await p.mouse.down(); await p.mouse.move(100, 200, { steps: 6 }); ok(await p.evaluate(() => document.documentElement.classList.contains('pulling')), 'pulling'); await p.mouse.up(); ok(await p.evaluate(() => !document.documentElement.classList.contains('pulling')), 'let go')
     for (let i = 6; i; i--) { await p.locator('.flavours button').nth(i - 1).click(); await p.waitForTimeout(60) } await settle(p); ok(/Burnt/.test(await text(p, '.pick .name')), 'last flavour wins')
-    for (const s of [1, 2, 3, 1, 2]) { await p.locator(`nav.pill a:nth-child(${s})`).click(); await p.waitForTimeout(110) } await p.waitForTimeout(2600); ok(/Boil/.test(await h1(p)), 'fast page changes end on the last one', await h1(p)); ok(await p.locator('.curtain:not([hidden])').count() === 0, 'curtain is gone'); await end(ok, p, 'pulling noodles and quick changes')
+    for (const s of [1, 2, 3, 1, 2]) { await p.locator(`nav.pill a:nth-child(${s})`).click(); await p.waitForTimeout(110) } await p.waitForTimeout(1450); await settle(p); ok(/Boil/.test(await h1(p)), 'fast page changes end on the last one', await h1(p)); ok(await p.locator('.curtain:not([hidden])').count() === 0, 'curtain is gone'); await end(ok, p, 'pulling noodles and quick changes')
   },
   async 'keyboard and history'(ok) {
     const p = await open(); await p.keyboard.press('Tab'); ok(await p.evaluate(() => document.activeElement.className === 'skip'), 'skip link first'); await p.keyboard.press('Enter'); await p.focus('.flavours [aria-checked=true]'); await p.keyboard.press('ArrowRight'); ok(/Lemongrass/.test(await text(p, '.pick .name')), 'arrows change flavour')
@@ -55,13 +55,13 @@ const parts = {
     ok(await p.evaluate(() => !/test person|example|testville|te1/i.test(JSON.stringify(localStorage))), 'nothing personal is kept'); await end(ok, p, 'buying with only the keyboard')
   },
   async 'links that are typed or broken'(ok) {
-    const p = await open('#/shop/miso-corn-butter'); ok(/Miso/.test(await h1(p)), 'product link'); for (const [h, t] of [['#/shop/%E0%A4%A', /eaten/], ['#/shop/constructor', /eaten/], ['#/cook/bowl', /eaten|Boil/], ['#/checkout', /empty/], ['#/order', /No order/], ['#/shop?show=zzz', /Shop/], ['#/shop?show=vegan', /Shop/], ['#/x/<img src=x onerror=alert(1)>', /eaten/]]) { await p.evaluate(h => { location.hash = h }, h); await p.waitForTimeout(1300); ok(t.test(await h1(p)), h, await h1(p)) } await end(ok, p, 'links that are typed or broken')
+    const p = await open('#/shop/miso-corn-butter'); ok(/Miso/.test(await h1(p)), 'product link'); for (const [h, t] of [['#/shop/%E0%A4%A', /eaten/], ['#/shop/constructor', /eaten/], ['#/cook/bowl', /eaten|Boil/], ['#/checkout', /empty/], ['#/order', /No order/], ['#/shop?show=zzz', /Shop/], ['#/shop?show=vegan', /Shop/], ['#/x/<img src=x onerror=alert(1)>', /eaten/]]) { await p.evaluate(h => { location.hash = h }, h); await settle(p); ok(t.test(await h1(p)), h, await h1(p)) } await end(ok, p, 'links that are typed or broken')
   },
   async 'damaged storage'(ok) {
     const p = await open('#/cart', {}, { 'hup:cart:1': '{"burnt-garlic":"9","bowl":2,"evil":1}', 'hup:order:1': '{{{' }); ok(await cartN(p) === '2', 'only the good line is kept'); await end(ok, p, 'damaged storage')
   },
   async 'cooking'(ok) {
-    const p = await open('#/cook'); await press(p, '.cookpage .loud'); await p.waitForTimeout(5600); ok(/2:5\d/.test(await h1(p)), 'clock runs', await h1(p)); await press(p, '.cookpage .loud'); const a = await h1(p); await p.waitForTimeout(1400); ok(a === await h1(p), 'pause holds'); await press(p, '.cookpage .loud'); await press(p, '.cookpage .quiet'); await p.waitForTimeout(2800); ok(/slurp/.test(await h1(p)), 'skip finishes'); await press(p, '.cookpage .loud'); ok(await cartN(p) === '1', 'adds what was cooked'); await press(p, '.cookpage .quiet'); ok(/Boil/.test(await h1(p)), 'starts again'); await end(ok, p, 'cooking')
+    const p = await open('#/cook'); await press(p, '.cookpage .loud'); await p.waitForSelector('.time', { timeout: 30000 }); await p.waitForTimeout(1500); ok(/2:5\d/.test(await h1(p)), 'clock runs', await h1(p)); await press(p, '.cookpage .loud'); const a = await h1(p); await p.waitForTimeout(1400); ok(a === await h1(p), 'pause holds'); await press(p, '.cookpage .loud'); await press(p, '.cookpage .quiet'); await p.waitForTimeout(2800); ok(/slurp/.test(await h1(p)), 'skip finishes'); await press(p, '.cookpage .loud'); ok(await cartN(p) === '1', 'adds what was cooked'); await press(p, '.cookpage .quiet'); ok(/Boil/.test(await h1(p)), 'starts again'); await end(ok, p, 'cooking')
   },
   async 'scrolling never plays backwards'(ok) {
     const p = await open(); const done = () => p.locator('.story li.done').count(); for (let i = 0; i < 16; i++) { await p.mouse.wheel(0, 170); await p.waitForTimeout(90) } await p.waitForFunction(() => document.querySelectorAll('.story li.done').length === 4, null, { timeout: 60000 }).catch(() => {}); const a = await done(); ok(a === 4, 'the bowl is finished', a); for (let i = 0; i < 16; i++) { await p.mouse.wheel(0, -170); await p.waitForTimeout(40) } ok(await done() === 4, 'still finished after scrolling up'); await end(ok, p, 'scrolling never plays backwards')
@@ -78,7 +78,7 @@ const parts = {
 }
 const names = Object.keys(parts), { chosen, error } = choose(names, selectors), wrong = !/^(https?|file):/.test(base) || !URL.canParse(base) ? `${JSON.stringify(base)} is not an address. The address comes first, then the scenario names.` : error
 if (wrong) { console.error(wrong); process.exit(EXIT.selection) }
-// Each scenario has a browser of its own, so drawing that is still queued on a slow computer cannot hold up the next one.
-const alone = Object.fromEntries(names.map(n => [n, async ok => { const b = await launch(); try { await browser.run(b, () => parts[n](ok)) } finally { await b.close() } }]))
-const result = summarise(await run(alone, chosen, { lanes: Number(process.env.LANES) || 3 }), names.length)
+// Each scenario has a browser of its own, so one that gets stuck, and drawing that is still queued on a slow computer, cannot hold up the next one.
+const within = async go => { const b = await launch(); try { return await browser.run(b, go) } finally { await b.close() } }
+const result = summarise(await run(parts, chosen, { within, lanes: Number(process.env.LANES) || 3 }), names.length)
 console.log(result.text); process.exit(result.code)

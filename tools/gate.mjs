@@ -9,19 +9,21 @@ export function choose(names, selectors) {
   return chosen.length ? { chosen, error: '' } : { chosen, error: 'There are no scenarios to run.' }
 }
 
-/** Runs the chosen scenarios, a few at a time. Each gets its own `ok(value, name, extra)`, so every check is counted for the scenario that made it. */
-export async function run(scenarios, chosen, { lanes = 3, timeout = 240_000, log = console.log } = {}) {
+/** Runs the chosen scenarios, a few at a time. Each gets its own `ok(value, name, extra)`, so every check is counted for the scenario that made it.
+    `within` surrounds each of them, also one that is given up, so what a scenario opened is closed before the next one starts. */
+export async function run(scenarios, chosen, { lanes = 3, timeout = 240_000, log = console.log, within = go => go() } = {}) {
   const records = chosen.map(name => ({ name, started: false, completed: false, error: '', passed: 0, failed: 0 })), queue = [...records]
   const one = async r => {
-    r.started = true
+    r.started = true; let over = false
     const ok = (value, name, extra = '') => {
+      if (over) return // given up: what it still does while it is being closed is not a result
       const waits = typeof value?.then === 'function' // a promise is always truthy, so a forgotten await would pass whatever happened
       if (value && !waits) { r.passed++; return }
       r.failed++; log('  FAILED', `${r.name}: ${name}`, waits ? 'the check was not awaited' : extra)
     }
     let timer
     try {
-      await Promise.race([scenarios[r.name](ok), new Promise((_, no) => { timer = setTimeout(() => no(new Error(`not finished after ${timeout / 1000} s`)), timeout) })])
+      await within(() => Promise.race([scenarios[r.name](ok), new Promise((_, no) => { timer = setTimeout(() => no(new Error(`not finished after ${timeout / 1000} s`)), timeout) })]).finally(() => { over = true }))
       r.completed = true
     } catch (e) { r.error = String(e?.message ?? e).slice(0, 300) || 'stopped without a message'; log('  STOPPED', `${r.name}: ${r.error}`) } finally { clearTimeout(timer) }
     log(r.completed ? 'done' : 'stopped', `${r.name}: ${r.passed} passed, ${r.failed} failed`)
