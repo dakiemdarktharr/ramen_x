@@ -16,7 +16,7 @@ button { border: 0; background: none; padding: 0; cursor: pointer; }
 a { color: inherit; text-decoration: none; }
 img { display: block; }
 :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
-main:focus { outline: none; }
+main:focus, h1:focus { outline: none; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .skip { position: fixed; z-index: 40; left: 16px; top: -80px; background: var(--ink); color: #fff; padding: 12px 20px; border-radius: 24px; }
 .skip:focus { top: 16px; }
@@ -51,21 +51,21 @@ nav.pill a:not([aria-current]):hover { background: #5b1a22; }
 .loud, .quiet, .add { display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 700; white-space: nowrap; transition: transform .1s, background-color .15s, color .15s, box-shadow .15s; }
 :is(.loud, .quiet, .add, .pill a) > span { text-box: trim-both cap alphabetic; }
 .loud { min-height: 56px; padding: 0 28px; border-radius: 28px; background: var(--on); color: var(--ground); }
-.loud:not(:disabled):hover { box-shadow: 0 0 0 4px color-mix(in srgb, var(--on) 32%, transparent); }
+.loud:not(:disabled, [aria-disabled=true]):hover { box-shadow: 0 0 0 4px color-mix(in srgb, var(--on) 32%, transparent); }
 .quiet { min-height: 56px; padding: 0 26px; border-radius: 28px; box-shadow: inset 0 0 0 2px currentColor; }
 .quiet:hover { box-shadow: inset 0 0 0 4px currentColor; }
 .add { min-height: 44px; padding: 0 22px; border-radius: 22px; background: var(--on); color: var(--ground); }
-.add:not(:disabled):hover { box-shadow: 0 0 0 4px color-mix(in srgb, var(--on) 32%, transparent); }
-:is(.loud, .quiet, .add):not(:disabled):active { transform: scale(.95, .92); }
-:disabled { cursor: default; }
-.loud:disabled, .add:disabled { background: color-mix(in srgb, var(--on) 22%, var(--ground)); color: var(--on); }
+.add:not([aria-disabled=true]):hover { box-shadow: 0 0 0 4px color-mix(in srgb, var(--on) 32%, transparent); }
+:is(.loud, .quiet, .add):not(:disabled, [aria-disabled=true]):active { transform: scale(.95, .92); }
+:disabled, [aria-disabled=true] { cursor: default; }
+:is(.loud, .add):is(:disabled, [aria-disabled=true]) { background: color-mix(in srgb, var(--on) 22%, var(--ground)); color: var(--on); }
 .wide { width: 100%; }
 .act { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .icon { width: 20px; height: 20px; display: block; }
 .qty { display: inline-grid; grid-template-columns: 44px 36px 44px; align-items: center; height: 56px; padding: 0 6px; border-radius: 28px; box-shadow: inset 0 0 0 2px currentColor; }
 .qty button { height: 44px; border-radius: 22px; display: grid; place-items: center; }
-.qty button:not(:disabled):hover { background: color-mix(in srgb, currentColor 16%, transparent); }
-.qty button:disabled { opacity: .35; }
+.qty button:not([aria-disabled=true]):hover { background: color-mix(in srgb, currentColor 16%, transparent); }
+.qty button[aria-disabled=true] { opacity: .35; }
 .qty output { text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* The crimped edge of a noodle packet joins one colour to the next. */

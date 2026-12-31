@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Icon, Qty, say, Spot } from '../bits.tsx'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { Icon, keepFocus, Qty, say, Spot } from '../bits.tsx'
 import { arrives, BOX, checkAddress, COUNTRIES, count, fillBox, makeOrder, money, packCount, PACKS, product, PRODUCTS, totals, type Address, type Cart, type Speed } from '../shop.ts'
 import { photo } from '../stage-ref.ts'
 import { changeQty, EMPTY, get, set, useSample, useShop } from '../store.ts'
@@ -9,14 +9,16 @@ const boxed = (c: Cart) => { const all = PACKS.flatMap(p => Array<string>(c[p.id
 const thumb = (id: string) => photo(product(id)!.kind === 'ware' ? `ware-${id}` : `pack-${id}`)
 
 export function CartPage() {
-  const { cart, speed } = useShop(), lines = PRODUCTS.filter(p => cart[p.id]), t = totals(cart, speed), n = packCount(cart), rest = (BOX - (n % BOX)) % BOX
+  const { cart, speed } = useShop(), lines = PRODUCTS.filter(p => cart[p.id]), t = totals(cart, speed), n = packCount(cart), rest = (BOX - (n % BOX)) % BOX, page = useRef<HTMLElement>(null), gone = useRef(-1)
+  // When a line goes, the next line's Remove button takes the focus. When a button that fills the box goes, the main button does.
+  useLayoutEffect(() => { const more = page.current!.querySelectorAll<HTMLElement>('.remove'); keepFocus(() => (gone.current < 0 ? null : more[Math.min(gone.current, more.length - 1)]) ?? page.current!.querySelector<HTMLElement>('.loud')); gone.current = -1 }, [lines.length, n])
   return (
-    <section className="cart">
+    <section className="cart" ref={page}>
       <div className="words">
         <h1>{lines.length ? 'Your cart' : 'Your cart is empty'}</h1>
         {!lines.length && <div className="act"><a className="loud" href="#/shop"><span>Pick a flavour</span></a><button type="button" className="quiet" onClick={() => set({ cart: fillBox({}) })}><span>Add two of each</span></button></div>}
         {!!lines.length && <>
-          <ul className="lines">{lines.map(p => <li key={p.id}><a className="pic" href={`#/shop/${p.id}`} tabIndex={-1} aria-hidden="true"><img src={thumb(p.id)} alt="" /></a><a className="name" href={`#/shop/${p.id}`}>{p.name}</a><Qty n={cart[p.id]} min={0} name={p.name} set={q => { changeQty(p.id, q); say(q ? `${q} ${p.name}` : `${p.name} removed`) }} /><span className="price">{money(p.price * cart[p.id])}</span><button type="button" className="remove" aria-label={`Remove ${p.name}`} onClick={() => { changeQty(p.id, 0); say(`${p.name} removed`) }}><Icon d="M6 6l12 12M18 6L6 18" /></button></li>)}</ul>
+          <ul className="lines">{lines.map((p, i) => <li key={p.id}><a className="pic" href={`#/shop/${p.id}`} tabIndex={-1} aria-hidden="true"><img src={thumb(p.id)} alt="" /></a><a className="name" href={`#/shop/${p.id}`}>{p.name}</a><Qty n={cart[p.id]} min={0} name={p.name} set={q => { gone.current = i; changeQty(p.id, q); say(q ? `${q} ${p.name}` : `${p.name} removed`) }} /><span className="price">{money(p.price * cart[p.id])}</span><button type="button" className="remove" aria-label={`Remove ${p.name}`} onClick={() => { gone.current = i; changeQty(p.id, 0); say(`${p.name} removed`) }}><Icon d="M6 6l12 12M18 6L6 18" /></button></li>)}</ul>
           <Sums cart={cart} speed={speed} />
           <a className="loud wide" href="#/checkout"><span>Check out, {money(t.total)}</span></a>
         </>}
