@@ -7,7 +7,7 @@
     "dev": "vite --port 5195",
     "test": "node --test src/shop.test.ts src/three/kit.test.ts tools/gate.test.mjs tools/behaviour.test.mjs",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build && node tools/single-file.mjs"
+    "build": "tsc --noEmit && vite build && vite build --mode single --logLevel warn && node tools/single-file.mjs"
   },
   "dependencies": {
     "@fontsource-variable/wix-madefor-text": "^5.3.1",

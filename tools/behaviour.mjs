@@ -98,6 +98,13 @@ const parts = {
     await p.evaluate(() => { const r = document.querySelector('.story').getBoundingClientRect(); scrollTo(0, r.bottom + scrollY - innerHeight) }); await p.waitForTimeout(400); ok(await done() < 4, 'the bowl is still being made'); await go('#/about'); await go('#/'); await p.evaluate(() => { scrollTo(0, document.querySelector('.story').getBoundingClientRect().top + scrollY + 200) })
     await p.waitForFunction(() => document.querySelectorAll('.story li.done').length === 4, null, { timeout: 45000 }).catch(() => {}); ok(await done() === 4, 'and is finished on the next visit', await done()); await end(ok, p, 'steps')
   },
+  async 'a small first download'(ok) {
+    const c = await browser.getStore().newContext(), p = await c.newPage(), got = []; p.bad = []; p.on('console', m => /error|warning/.test(m.type()) && p.bad.push(m.text().slice(0, 200))); p.on('response', r => got.push(r)); let let3D
+    // Everything but the page itself, and what its HTML names, has to wait. The loading screen may not need any of it.
+    const wait = new Promise(r => { let3D = r }); let named = []; await c.route(/\/assets\/|\/chunks?\//, async r => { if (!named.length) named = [...(await (await p.request.get(base)).text()).matchAll(/(?:src|href)="\.\/(assets\/[^"]+)"/g)].map(m => m[1]); if (!named.some(n => r.request().url().endsWith(n))) await wait; await r.continue() })
+    await p.goto(base, { waitUntil: 'commit' }); await p.waitForSelector('.loader', { state: 'attached', timeout: 15000 }); const sizes = await Promise.all(got.filter(r => named.some(n => r.url().endsWith(n))).map(async r => (await r.body()).length)), kb = Math.round(sizes.reduce((a, b) => a + b, 0) / 1024); ok(kb < 400, 'the loading screen needs less than 400 KB of code', `${kb} KB`)
+    let3D(); await models(p); ok(true, 'and the models follow'); await end(ok, p, 'first download')
+  },
   async 'slow start and lost graphics'(ok) {
     let p = await open(); await models(p); await p.mouse.move(5, 5); await p.waitForTimeout(1200); const good = await atRest(p, '.word'), lose = f => p.evaluate(f => { const x = window.x ??= document.querySelector('.stage canvas').getContext('webgl2').getExtension('WEBGL_lose_context'); x[f]() }, f)
     await lose('loseContext'); await p.waitForTimeout(500); ok(await p.locator('.word .still').isVisible(), 'a still picture stands in when the graphics card gives up'); await lose('restoreContext'); await p.waitForTimeout(1200); const back = await atRest(p, '.word'); ok(apart(good, back) < 2, 'the models come back in the same light', apart(good, back)); await p.context().close()
