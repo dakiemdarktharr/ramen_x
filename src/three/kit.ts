@@ -7,6 +7,8 @@ export const col = (hex: string) => { let c = cache.get(hex); if (!c) cache.set(
 export const mix = (a: string, b: string, t: number) => col(a).clone().lerp(col(b), THREE.MathUtils.clamp(t, 0, 1))
 export const smooth = (a: number, b: number, x: number) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t) }
 export const seeded = (s: number) => () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+/** One frame of something that was pushed and rolls to a stop. `v` is the push per sixtieth of a second. It rolls equally far at any frame rate. */
+export const roll = (v: number, dt: number) => { const left = Math.exp(-dt * 3.2); return { by: (v * 60 * (1 - left)) / 3.2, v: v * left } }
 
 const hash = (x: number, y: number, z: number) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s) }
 export function noise(x: number, y: number, z: number) {

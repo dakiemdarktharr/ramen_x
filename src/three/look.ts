@@ -10,7 +10,9 @@ export const FOV = 20
 export function studio(canvas: HTMLCanvasElement, keep = false) {
   const gl = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: keep })
   gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFShadowMap; gl.toneMapping = THREE.NeutralToneMapping; gl.toneMappingExposure = 1
-  const scene = new THREE.Scene(), pm = new THREE.PMREMGenerator(gl); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.42; pm.dispose()
+  const scene = new THREE.Scene(); scene.environmentIntensity = 0.42
+  const room = () => { const pm = new THREE.PMREMGenerator(gl); scene.environment?.dispose(); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose() }
+  room(); canvas.addEventListener('webglcontextrestored', room) // the reflections were drawn on the graphics card, so they are lost with it
   const key = new THREE.DirectionalLight('#fff1df', 2.7); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 4; key.shadow.normalBias = 1.6; key.shadow.bias = -0.0005
   scene.add(key, key.target, new THREE.HemisphereLight('#ffffff', '#ffd9c2', 0.7))
   const cam = new THREE.PerspectiveCamera(FOV, 1, 10, 9000)

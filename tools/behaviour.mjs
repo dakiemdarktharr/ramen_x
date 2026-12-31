@@ -7,6 +7,7 @@ const [base = 'http://localhost:5195/', ...selectors] = process.argv.slice(2), b
 const open = async (hash = '', o = {}, seed) => {
   const c = await browser.getStore().newContext({ viewport: { width: 1440, height: 900 }, ...o }), p = await c.newPage(); p.bad = []
   p.on('console', m => /error|warning/.test(m.type()) && p.bad.push(m.text().slice(0, 200))); p.on('pageerror', e => p.bad.push(e.message)); p.on('request', r => { if (!/^(data|blob|file):/.test(r.url()) && !r.url().startsWith(base.split('?')[0]) && !base.startsWith('http')) p.bad.push('asked for ' + r.url()) })
+  if (o.init) await p.addInitScript(o.init)
   if (seed) await p.addInitScript(s => { if (!sessionStorage.seeded) { sessionStorage.seeded = 1; for (const k in s) localStorage[k] = s[k] } }, seed)
   await p.goto(base + (o.query ?? '') + hash); await p.waitForFunction(() => !document.querySelector('.shell[inert]'), null, { timeout: 15000 }); await p.waitForTimeout(900); return p
 }
@@ -21,6 +22,14 @@ const checkOut = async (ok, p, how) => {
 }
 /** Gives a page change its usual time, and a slow computer as long as the change is still on the screen. */
 const settle = async p => { await p.waitForTimeout(1150); await p.waitForFunction(() => document.querySelector('.curtain').hidden && !document.querySelector('main.leaving'), null, { timeout: 15000 }) }
+/** What a place on the page looks like, as a small grid of colours, once it has stopped moving. */
+const look = async (p, s) => { const png = (await p.locator(s).first().screenshot()).toString('base64'); return p.evaluate(async b => { const i = new Image(); i.src = `data:image/png;base64,${b}`; await i.decode(); const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = c.height = 24; x.imageSmoothingQuality = 'high'; x.drawImage(i, 0, 0, 24, 24); return [...x.getImageData(0, 0, 24, 24).data] }, png) }
+/** The difference between two looks: 0 is the same, 255 is black against white. */
+const apart = (a, b) => Math.round(a.reduce((n, v, i) => n + Math.abs(v - b[i]), 0) / a.length * 1.333 * 10) / 10
+const atRest = async (p, s) => { let was = await look(p, s); for (let i = 0; i < 40; i++) { await p.waitForTimeout(500); const now = await look(p, s); if (apart(was, now) < 0.2) return now; was = now } throw new Error(`${s} never came to rest`) }
+/** How much of the upper half, where the name stands above the bowl, has the colour of noodles. */
+const noodles = a => { let n = 0; for (let i = 0; i < a.length / 2; i += 4) if (a[i] > 215 && a[i + 1] > 110 && a[i + 2] < 150) n++; return n }
+const models = p => p.waitForFunction(() => document.documentElement.dataset.models === 'on', null, { timeout: 60000 })
 const end = async (ok, p, name) => { ok(!p.bad.length, `${name}: clean console`, p.bad.join(' | ')); await p.context().close() }
 const parts = {
   async 'buying with only a mouse'(ok) {
@@ -77,6 +86,26 @@ const parts = {
     await p.evaluate(async () => { document.querySelector('.checkout .loud').click(); await new Promise(r => setTimeout(r, 30)); location.hash = '#/shop' }); await settle(p); ok(await cartN(p) === '0', 'a placed order empties the cart, even when the visitor leaves at once', await cartN(p)); ok(await p.evaluate(() => !!localStorage['hup:order:1']), 'the order is kept')
     await p.evaluate(() => { localStorage['hup:cart:1'] = '{"bowl":3}'; dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })) }); await p.waitForTimeout(100); ok(await cartN(p) === '3', 'a page brought back by Back reads the cart again', await cartN(p))
     await p.evaluate(() => { location.hash = '#/checkout' }); await settle(p); ok(await p.locator('[name=speed]').first().isChecked(), 'the next order starts with standard delivery'); ok(await p.locator('[name=email]').inputValue() === '', 'and without the last address'); await end(ok, p, 'totals')
+  },
+  async 'the box opens and closes'(ok) {
+    const seed = { 'hup:cart:1': JSON.stringify({ 'burnt-garlic': 2, 'lemongrass-beef': 2, 'crab-tomato': 2, 'miso-corn-butter': 2, 'scallion-lime': 2, 'shiitake-shoyu': 2 }) }, order = async p => { await p.click('.notice .quiet'); await p.click('.checkout .loud'); await settle(p); await p.waitForTimeout(2600) }, box = '.box .spot'
+    let p = await open('#/cart', {}, seed); await models(p); await p.waitForTimeout(1500); const full = await atRest(p, box); await p.click('.cart .loud.wide'); await settle(p); await order(p); const shut = await atRest(p, box); ok(apart(full, shut) > 8, 'the box closes after an order', apart(full, shut))
+    await p.click('.cartlink'); await settle(p); await p.click('.cart .quiet'); await p.mouse.move(5, 5); await p.waitForTimeout(1500); const again = await atRest(p, box); ok(apart(full, again) < 3, 'the next box is open and shows its packets', apart(full, again)); await end(ok, p, 'box')
+    p = await open('#/checkout', { reducedMotion: 'reduce' }, seed); await models(p); await order(p); const calm = await atRest(p, box); ok(apart(shut, calm) < 3, 'with reduced motion it is closed too', apart(shut, calm)); await end(ok, p, 'calm box')
+  },
+  async 'the bowl on the first page keeps its steps'(ok) {
+    const p = await open(), done = () => p.locator('.story li.done').count(), go = async h => { await p.evaluate(h => { location.hash = h }, h); await settle(p) }; await models(p); await p.waitForTimeout(500); await go('#/about'); await go('#/'); ok(await done() === 0, 'nothing is ticked off before it was scrolled to', await done())
+    await p.evaluate(() => { const r = document.querySelector('.story').getBoundingClientRect(); scrollTo(0, r.bottom + scrollY - innerHeight) }); await p.waitForTimeout(400); ok(await done() < 4, 'the bowl is still being made'); await go('#/about'); await go('#/'); await p.evaluate(() => { scrollTo(0, document.querySelector('.story').getBoundingClientRect().top + scrollY + 200) })
+    await p.waitForFunction(() => document.querySelectorAll('.story li.done').length === 4, null, { timeout: 45000 }).catch(() => {}); ok(await done() === 4, 'and is finished on the next visit', await done()); await end(ok, p, 'steps')
+  },
+  async 'slow start and lost graphics'(ok) {
+    let p = await open(); await models(p); await p.mouse.move(5, 5); await p.waitForTimeout(1200); const good = await atRest(p, '.word'), lose = f => p.evaluate(f => { const x = window.x ??= document.querySelector('.stage canvas').getContext('webgl2').getExtension('WEBGL_lose_context'); x[f]() }, f)
+    await lose('loseContext'); await p.waitForTimeout(500); ok(await p.locator('.word .still').isVisible(), 'a still picture stands in when the graphics card gives up'); await lose('restoreContext'); await p.waitForTimeout(1200); const back = await atRest(p, '.word'); ok(apart(good, back) < 2, 'the models come back in the same light', apart(good, back)); await p.context().close()
+    p = await open('', { init: () => { const o = HTMLImageElement.prototype.decode; HTMLImageElement.prototype.decode = async function () { await new Promise(r => setTimeout(r, 7000)); return o.call(this) } } }); ok(await p.locator('.word .still').isVisible(), 'still pictures until the models are ready'); await models(p); await p.mouse.move(5, 5); await p.waitForTimeout(1200)
+    const late = await atRest(p, '.word'); ok(!await p.locator('.word .still').isVisible(), 'then the models take over'); ok(noodles(late) > 40, 'late noodles still write the name', noodles(late)); await end(ok, p, 'slow start')
+  },
+  async 'noodle cuts without a mouse'(ok) {
+    const spot = '.cuts button:nth-child(2) .spot', p = await open('#/about'); await models(p); await p.evaluate(() => document.querySelector('.cuts').scrollIntoView()); await p.waitForTimeout(800); const dry = await atRest(p, spot); await p.focus('.cuts button:nth-child(1)'); await p.keyboard.press('Tab'); await p.waitForTimeout(1500); const loose = await atRest(p, spot); ok(apart(dry, loose) > 2, 'the noodles loosen on the block that has the focus', apart(dry, loose)); await end(ok, p, 'cuts')
   },
   async 'cooking'(ok) {
     const p = await open('#/cook'); await press(p, '.cookpage .loud'); await p.waitForSelector('.time', { timeout: 30000 }); await p.waitForTimeout(1500); ok(/2:5\d/.test(await h1(p)), 'clock runs', await h1(p)); await press(p, '.cookpage .loud'); const a = await h1(p); await p.waitForTimeout(1400); ok(a === await h1(p), 'pause holds'); await press(p, '.cookpage .loud'); await press(p, '.cookpage .quiet'); await p.waitForTimeout(2800); ok(/slurp/.test(await h1(p)), 'skip finishes'); await press(p, '.cookpage .loud'); ok(await cartN(p) === '1', 'adds what was cooked'); await press(p, '.cookpage .quiet'); ok(/Boil/.test(await h1(p)), 'starts again'); await end(ok, p, 'cooking')
