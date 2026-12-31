@@ -9,7 +9,7 @@ const boxed = (c: Cart) => { const all = PACKS.flatMap(p => Array<string>(c[p.id
 const thumb = (id: string) => photo(product(id)!.kind === 'ware' ? `ware-${id}` : `pack-${id}`)
 
 export function CartPage() {
-  const { cart } = useShop(), lines = PRODUCTS.filter(p => cart[p.id]), t = totals(cart), n = packCount(cart), rest = (BOX - (n % BOX)) % BOX
+  const { cart, speed } = useShop(), lines = PRODUCTS.filter(p => cart[p.id]), t = totals(cart, speed), n = packCount(cart), rest = (BOX - (n % BOX)) % BOX
   return (
     <section className="cart">
       <div className="words">
@@ -17,34 +17,33 @@ export function CartPage() {
         {!lines.length && <div className="act"><a className="loud" href="#/shop"><span>Pick a flavour</span></a><button type="button" className="quiet" onClick={() => set({ cart: fillBox({}) })}><span>Add two of each</span></button></div>}
         {!!lines.length && <>
           <ul className="lines">{lines.map(p => <li key={p.id}><a className="pic" href={`#/shop/${p.id}`} tabIndex={-1} aria-hidden="true"><img src={thumb(p.id)} alt="" /></a><a className="name" href={`#/shop/${p.id}`}>{p.name}</a><Qty n={cart[p.id]} min={0} name={p.name} set={q => { changeQty(p.id, q); say(q ? `${q} ${p.name}` : `${p.name} removed`) }} /><span className="price">{money(p.price * cart[p.id])}</span><button type="button" className="remove" aria-label={`Remove ${p.name}`} onClick={() => { changeQty(p.id, 0); say(`${p.name} removed`) }}><Icon d="M6 6l12 12M18 6L6 18" /></button></li>)}</ul>
-          <Sums cart={cart} />
+          <Sums cart={cart} speed={speed} />
           <a className="loud wide" href="#/checkout"><span>Check out, {money(t.total)}</span></a>
         </>}
       </div>
       <div className="box">
         <Spot kind="carton" name="carton" data-items={boxed(cart)} />
-        {!!lines.length && <p className="fill">{t.free ? 'Delivery is free' : `${t.short} more ${t.short === 1 ? 'pack' : 'packs'} for free delivery`}{!!rest && n > 0 && <button type="button" className="quiet" onClick={() => { set({ cart: fillBox(cart) }); say('Box filled') }}><span>Fill the box</span></button>}</p>}
+        {!!lines.length && <p className="fill">{t.free ? (speed === 'express' ? 'Standard delivery is free' : 'Delivery is free') : `${t.short} more ${t.short === 1 ? 'pack' : 'packs'} for free delivery`}{!!rest && n > 0 && <button type="button" className="quiet" onClick={() => { set({ cart: fillBox(cart) }); say('Box filled') }}><span>Fill the box</span></button>}</p>}
       </div>
     </section>
   )
 }
-function Sums({ cart, speed = 'standard' }: { cart: Cart; speed?: Speed }) {
+function Sums({ cart, speed }: { cart: Cart; speed: Speed }) {
   const t = totals(cart, speed)
   return <dl className="sums"><dt>Goods</dt><dd>{money(t.goods)}</dd><dt>Delivery</dt><dd>{t.delivery ? money(t.delivery) : 'Free'}</dd><dt className="total">Total</dt><dd className="total">{money(t.total)}</dd></dl>
 }
 
 const FIELDS: [keyof Address, string, string, string][] = [['name', 'Full name', 'name', 'text'], ['email', 'Email', 'email', 'email'], ['street', 'Street and number', 'street-address', 'text'], ['city', 'Town or city', 'address-level2', 'text'], ['postcode', 'Postcode', 'postal-code', 'text']]
-/** True from pressing Place order until the order page is up. The cart is emptied there, so the form never flashes empty. */
-let fresh = false
 export function Checkout() {
-  const { cart, address: a, speed, pay } = useShop(), [tried, setTried] = useState(false), errors = tried ? checkAddress(a) : {}, form = useRef<HTMLFormElement>(null), t = totals(cart, speed), sent = useRef(false)
-  if (!count(cart) && !sent.current) return <section className="cart"><div className="words"><h1>Your cart is empty</h1><a className="loud" href="#/shop"><span>Pick a flavour</span></a></div></section>
+  // Placing the order empties the cart and the address at once. `sent` is what was ordered, so the form does not flash empty while the page changes.
+  const live = useShop(), sent = useRef<typeof live | null>(null), { cart, address: a, speed, pay } = sent.current ?? live, [tried, setTried] = useState(false), errors = tried ? checkAddress(a) : {}, form = useRef<HTMLFormElement>(null), t = totals(cart, speed)
+  if (!count(cart)) return <section className="cart"><div className="words"><h1>Your cart is empty</h1><a className="loud" href="#/shop"><span>Pick a flavour</span></a></div></section>
   const put = (k: keyof Address, v: string) => set({ address: { ...get().address, [k]: v.slice(0, 120) } })
   const send = (e: FormEvent) => {
     e.preventDefault(); if (sent.current) return
     const wrong = Object.keys(checkAddress(a)); setTried(true)
     if (wrong.length) { form.current!.querySelector<HTMLElement>(`[name="${wrong[0]}"]`)?.focus(); return }
-    sent.current = true; fresh = true; set({ order: makeOrder(cart, speed, Date.now(), Math.random()) }); location.replace('#/order')
+    sent.current = live; set({ order: makeOrder(cart, speed, Date.now(), Math.random()), cart: {}, address: EMPTY, speed: 'standard', pay: 'card' }); location.replace('#/order')
   }
   return (
     <section className="cart checkout">
@@ -72,7 +71,7 @@ const Mini = ({ cart }: { cart: Cart }) => <ul className="mini">{PRODUCTS.filter
 
 export function Placed() {
   const { order } = useShop(), [now] = useState(() => order)
-  useEffect(() => { if (fresh) { fresh = false; set({ cart: {}, address: EMPTY }) } if (now) say(`Order ${now.number} placed`) }, [])
+  useEffect(() => { if (now) say(`Order ${now.number} placed`) }, [])
   if (!now) return <section className="cart"><div className="words"><h1>No order yet</h1><a className="loud" href="#/shop"><span>Pick a flavour</span></a></div></section>
   return (
     <section className="cart placed">
