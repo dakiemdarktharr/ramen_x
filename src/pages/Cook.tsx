@@ -31,9 +31,9 @@ export function CookPage({ id }: { id: string }) {
       <Spot kind="cook" id={id} name="cook" className={`pot ${phase}`} />
       <div className="words">
         <h1 ref={head} tabIndex={-1}>{phase === 'ready' ? 'Boil 450 ml of water' : phase === 'pour' ? 'Noodles in, water on' : phase === 'wait' ? <span className="time" role="timer">{clock(left)}</span> : 'Stir, top and slurp'}</h1>
-        {phase === 'ready' && <button type="button" className="loud" onClick={() => { setPhase('pour'); cook(2) }}><span>Start three minutes</span></button>}
+        {phase === 'ready' && <button type="button" className="loud" onClick={() => { say(''); setPhase('pour'); cook(2) }}><span>Start three minutes</span></button>}
         {phase === 'pour' && <button type="button" className="loud" disabled><span>Pouring</span></button>}
-        {phase === 'wait' && <div className="act"><button type="button" className="loud" onClick={() => (end === null ? setEnd(Date.now() + left) : setEnd(null))}><span>{end === null ? 'Resume' : 'Pause'}</span></button><button type="button" className="quiet" onClick={() => finish(false)}><span>Skip the wait</span></button></div>}
+        {phase === 'wait' && <div className="act"><button type="button" className="loud" onClick={() => { if (end === null) setEnd(Date.now() + left); else { setLeft(Math.max(0, end - Date.now())); setEnd(null) } }}><span>{end === null ? 'Resume' : 'Pause'}</span></button><button type="button" className="quiet" onClick={() => finish(false)}><span>Skip the wait</span></button></div>}
         {phase === 'done' && <div className="act"><AddButton id={id} from=".flavours [aria-current]">Add to cart</AddButton><button type="button" className="quiet" onClick={reset}><span>Cook another</span></button></div>}
       </div>
       <nav className="flavours" aria-label="Flavour">{PACKS.map(f => <a key={f.id} href={`#/cook/${f.id}`} aria-label={f.name} aria-current={f.id === id ? 'true' : undefined}><img src={photo(`pack-${f.id}`)} alt="" draggable={false} /></a>)}</nav>
