@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ground, Logo, Spot } from '../bits.tsx'
 import { PACKS, type Cut } from '../shop.ts'
+import { stageRef } from '../stage-ref.ts'
 
 const CUTS: { cut: Cut; ground: string; on: string }[] = [{ cut: 'Thin and straight', ground: '#c9b5ff', on: '#32060c' }, { cut: 'Wavy', ground: '#0c7a45', on: '#ffffff' }, { cut: 'Wide and flat', ground: '#ff9db5', on: '#32060c' }, { cut: 'Thick and round', ground: '#9ed4fb', on: '#32060c' }]
 export function About() {
   const [open, setOpen] = useState('')
+  useEffect(() => { stageRef.current?.wake() }, [open])
   return (
     <>
       <section className="about">

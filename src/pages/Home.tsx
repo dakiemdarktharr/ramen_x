@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AddButton, ground, say, Spot } from '../bits.tsx'
 import { addAll, count, fillBox, money, pack, PACKS, totals } from '../shop.ts'
-import { photo, stageRef } from '../stage-ref.ts'
+import { photo, stageRef, useReady } from '../stage-ref.ts'
 import { set, useShop } from '../store.ts'
 import { Cell } from './Cell.tsx'
 import { Foot } from './About.tsx'
@@ -41,16 +41,19 @@ export function Home() {
 
 /** Scrolling only moves the cooking forward. Scrolling back never un-cooks it. */
 function Story({ id }: { id: string }) {
-  const ref = useRef<HTMLElement>(null), [step, setStep] = useState(() => Math.ceil(stageRef.current?.cookNow.get('story') ?? 0))
+  const ref = useRef<HTMLElement>(null), ready = useReady(), [step, setStep] = useState(() => stageRef.current?.stepAt('story') ?? 0)
   useEffect(() => {
-    let far = Math.max(step, stageRef.current?.cookTo.get('story') ?? 0)
+    const st = stageRef.current, forward = (i: number) => setStep(s => Math.max(s, i))
+    let far = Math.max(step, st?.cookTo.get('story') ?? 0)
+    // The bowl may still be busy from the last visit, or the models may come after the first steps.
+    if (st) { if (far) st.cookTo.set('story', far); forward(st.stepAt('story')); st.onCook = (k, i) => { if (k === 'story') forward(i) }; st.wake() }
     const look = () => {
       if (!ref.current) return
       const r = ref.current.getBoundingClientRect(), p = (innerHeight * 0.45 - r.top) / (r.height - innerHeight * 0.55), n = Math.max(0, Math.min(4, Math.ceil(p * 4)))
-      if (n > far) { far = n; const st = stageRef.current; if (st) { st.cookTo.set('story', n); st.onCook = (k, i) => { if (k === 'story') setStep(i) }; st.wake() } else setStep(n) }
+      if (n > far) { far = n; if (st) { st.cookTo.set('story', n); st.wake() } else forward(n) }
     }
-    look(); addEventListener('scroll', look, { passive: true }); return () => removeEventListener('scroll', look)
-  }, [])
+    look(); addEventListener('scroll', look, { passive: true }); return () => { removeEventListener('scroll', look); if (st) st.onCook = null }
+  }, [ready])
   return (
     <section className="story teeth" ref={ref}>
       <div className="pin">

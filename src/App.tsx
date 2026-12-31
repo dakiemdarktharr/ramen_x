@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Logo, Voice } from './bits.tsx'
 import { count, pack, product } from './shop.ts'
-import { photo, stageRef, startStage, useReady } from './stage-ref.ts'
+import { photo, stageRef, standIn, startStage, useReady } from './stage-ref.ts'
 import { parse, useHash, useShop, type Route } from './store.ts'
 import { Home } from './pages/Home.tsx'
 import { Shop } from './pages/Shop.tsx'
@@ -61,6 +61,7 @@ export function App() {
     document.querySelector<HTMLElement>('main')?.focus({ preventScroll: true })
   }, [key])
   useLayoutEffect(() => { stageRef.current?.sync() })
+  useEffect(() => { if (up) stageRef.current?.begin() }, [ready]) // the models came after the loading screen had gone
   const title = view.page === 'home' ? 'Hup, instant ramen in three minutes' : `${view.page === 'product' ? product(view.id)!.name : view.page === 'cook' ? 'Cook' : view.page === 'order' ? 'Order placed' : view.page === 'lost' ? 'Page not found' : view.page[0].toUpperCase() + view.page.slice(1)} | Hup`
   useEffect(() => { document.title = title }, [title])
   const n = count(s.cart)
@@ -90,7 +91,7 @@ export function App() {
       <div className="stage"><canvas ref={canvas} /></div>
       <div className="curtain" ref={curtain} hidden aria-hidden="true"><i /><img src={photo('curtain')} alt="" /></div>
       <Voice />
-      <Loader ready={ready} lift={() => { setUp(true); setTimeout(() => stageRef.current?.begin(), 260) }} />
+      <Loader ready={ready} lift={() => { setUp(true); standIn(); setTimeout(() => stageRef.current?.begin(), 260) }} />
     </>
   )
 }

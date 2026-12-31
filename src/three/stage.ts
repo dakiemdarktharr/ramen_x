@@ -7,7 +7,7 @@ import { fullBowl, emptyBowl, gloss, once, paint, solid, studio } from './look.t
 import { cookGeometry, loosen } from './noodles.ts'
 import { PACK_H, packGeometry, packMaterials, printPack } from './pack.ts'
 import { NoodleWord, WORD } from './word.ts'
-import { painted } from './kit.ts'
+import { painted, roll } from './kit.ts'
 
 // One canvas for the whole shop. World units are CSS pixels of the page with y pointing up, so every
 // model stands exactly on the HTML element that asked for it with a data-3d attribute.
@@ -33,12 +33,14 @@ export class Stage {
   cookTo = new Map<string, number>(); cookNow = new Map<string, number>()
   /** Hears when a bowl on the page reaches its next step. */
   onCook: ((key: string, step: number) => void) | null = null
+  stepAt(key: string) { return stepOf(this.cookNow.get(key) ?? 0) }
   readonly calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 
   constructor(private canvas: HTMLCanvasElement) {
     this.st = studio(canvas); this.word = new NoodleWord(paint); this.resize()
     addEventListener('resize', () => { this.resize(); this.wake() }); addEventListener('scroll', () => this.wake(), { passive: true })
     document.addEventListener('visibilitychange', () => this.wake()); canvas.addEventListener('webglcontextrestored', () => this.wake())
+    addEventListener('focusin', () => this.wake()); addEventListener('focusout', () => this.wake())
     addEventListener('pointermove', e => { const n = performance.now(), m = this.mouse, dt = Math.max(8, n - m.t) / 1000, x = e.clientX, y = e.clientY + scrollY; for (const a of this.actors.values()) a.point?.(x, y, m.moved ? (x - m.x) / dt : 0, m.moved ? (y - m.y) / dt : 0); this.mouse = { x, y, t: n, moved: true }; this.wake() }, { passive: true })
     document.addEventListener('pointerleave', () => { this.mouse = { x: -1e5, y: -1e5, t: 0, moved: false }; this.wake() })
   }
@@ -146,7 +148,7 @@ export class Stage {
       el, obj: g, kind: 'bowl', id,
       gone: () => { removeEventListener('pointerdown', down); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); removeEventListener('keydown', key) },
       frame(dt, now, b) {
-        const a = now > t0 ? spring(pop, 1, dt, 150, 15) : true; if (!grab) { yaw += v; v *= Math.exp(-dt * 3.2) } else v *= 0.8
+        const a = now > t0 ? spring(pop, 1, dt, 150, 15) : true; if (!grab) { const r = roll(v, dt); yaw += r.by; v = r.v } else v *= 0.8
         const s = Math.min(b.w / 2.62, b.h / 2.25) * Math.max(0.001, pop.x); g.position.set(b.x, b.y - s * 0.02, 460); g.scale.setScalar(s); g.rotation.set(0.66, 0, 0); spin.rotation.y = yaw + (1 - pop.x) * 1.4
         return a || Math.abs(v) > 0.0004
       },
@@ -173,7 +175,7 @@ export class Stage {
   // ---- the delivery box ----
   private carton(el: HTMLElement): Actor {
     const g = new THREE.Group(), c = buildCarton(), stage = this; g.add(c.group)
-    let have: { id: string; m: THREE.Mesh; y: { x: number; v: number } }[] = [], shut = Number(el.dataset.shut ?? 0) && this.calm ? 1 : 0, first = true, t = 0; const lift = { x: 0, v: 0 }
+    let have: { id: string; m: THREE.Mesh; y: { x: number; v: number } }[] = [], shut = 0, first = true, t = 0; const lift = { x: 0, v: 0 }
     return {
       el, obj: g, kind: 'carton', id: '',
       frame(this: Actor, dt, _n, b) {
@@ -183,7 +185,9 @@ export class Stage {
         have = keep; first = false
         let busy = false
         have.forEach((h, i) => { const s = slot(i), k = spring(h.y, 0, dt, 120, 14); busy ||= k; const down = closing ? smoothstep(t, 0.2, 0.8) : 0; if (h.m.position.x === 0 && h.m.position.z === 0) h.m.position.set(s.x, 0, s.z); const a = Math.min(1, dt * 12); h.m.position.x = lerp(h.m.position.x, s.x, a); h.m.position.z = lerp(h.m.position.z, s.z, a); busy ||= Math.abs(h.m.position.x - s.x) + Math.abs(h.m.position.z - s.z) > 0.004; h.m.position.y = 0.06 + Math.max(h.y.x, -0.02) + 0.36 * (1 - down); h.m.scale.set(1, 1 - down * 0.02, 1); h.m.rotation.x = -0.07 * (1 - down) })
-        if (closing && !stage.calm) { t += dt; shut = clamp((t - 0.7) / 1.5, 0, 1); if (shut >= 1 && t - dt < 2.2) lift.v = 7; busy ||= t < 2.4 }
+        if (!closing) t = shut = 0 // the same box goes on to the next page, where it is open again
+        else if (stage.calm) t = shut = 1
+        else { t += dt; shut = clamp((t - 0.7) / 1.5, 0, 1); if (shut >= 1 && t - dt < 2.2) lift.v = 7; busy ||= t < 2.4 }
         const k = spring(lift, 0, dt, 170, 11); c.shut(shut); have.forEach(h => { h.m.visible = shut < 0.95 })
         const s = Math.min(b.w / (CARTON.w * 1.5), b.h / 3.9); g.position.set(b.x, b.bottom + s * 0.62 + lift.x * s * 0.6, 0); g.scale.set(s, s * (1 + lift.x * 0.12), s); g.rotation.set(0.44, -0.3 + lift.x * 0.1, 0)
         return busy || k
