@@ -89,7 +89,7 @@ export function App() {
         </main>
       </div>
       <div className="stage"><canvas ref={canvas} /></div>
-      <div className="curtain" ref={curtain} hidden aria-hidden="true"><i /><img src={photo('curtain')} alt="" /></div>
+      <div className="curtain" ref={curtain} hidden aria-hidden="true"><i /><img src={photo('curtain')} alt="" fetchPriority="low" /></div>
       <Voice />
       <Loader ready={ready} lift={() => { setUp(true); standIn(); setTimeout(() => stageRef.current?.begin(), 260) }} />
     </>

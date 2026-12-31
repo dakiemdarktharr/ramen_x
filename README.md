@@ -20,7 +20,7 @@ npm install
 npm run dev        # http://localhost:5195
 npm test           # shop rules, and the rules that decide when the browser walk has passed
 npm run typecheck
-npm run build      # dist/, and hup-ramen.html, one file that opens with a double click
+npm run build      # dist/ for the web, and hup-ramen.html, one file that opens with a double click
 ```
 
 With the dev server running, `node tools/behaviour.mjs [url] [part of a scenario name]...` uses the whole shop with a mouse, a keyboard and phone sizes. For example, `node tools/behaviour.mjs http://localhost:5195/ keyboard` runs the three keyboard scenarios. It prints how many scenarios were selected, started, completed and failed, and how many checks were made. The exit code is 0 only if every selected scenario finished, checked something and had no failed check. It is 1 if not, and 2 if a name matches nothing, in which case no browser is opened and the names are listed. `LANES=1` runs one scenario at a time, and `ANGLE=d3d11-warp` draws without a graphics card.
@@ -34,6 +34,7 @@ React 19, TypeScript, three.js and Vite. There is no backend.
 - `src/shop.ts` holds every rule about products, prices, delivery and addresses, with tests beside it. `src/store.ts` is the state and the addresses of the pages.
 - `src/three/` draws all the models in code: noodles, bowls, toppings, printed packets, kettle and carton. No model or photo was downloaded.
 - One canvas serves the whole site. A model stands on the HTML element that asks for it with a `data-3d` attribute, so layout stays in CSS. It draws only while something moves.
+- On the web the page comes first, then the 3D code and the pictures. `vite build --mode single` puts everything in one script for the single file.
 - Without WebGL the shop shows still pictures of the same models. With reduced motion switched on, pages and models change at once.
 
 ## Safety and privacy

@@ -11,7 +11,7 @@ const STILL: Record<string, (id: string) => string> = { hero: id => (id === 'bur
 /** A place on the page that a 3D model stands in. Without 3D it shows a still picture of the same thing. */
 export function Spot({ kind, id = '', name, className = '', ...rest }: { kind: string; id?: string; name?: string; className?: string; [k: `data-${string}`]: string | number | undefined }) {
   const still = STILL[kind]?.(id)
-  return <div className={`spot ${className}`} data-3d={kind} data-id={id} data-key={name ?? kind} aria-hidden="true" {...rest}>{still && <img className="still" src={photo(still)} alt="" draggable={false} />}</div>
+  return <div className={`spot ${className}`} data-3d={kind} data-id={id} data-key={name ?? kind} aria-hidden="true" {...rest}>{still && <img className="still" loading="lazy" src={photo(still)} alt="" draggable={false} />}</div>
 }
 
 let said: ((s: string) => void) | null = null
