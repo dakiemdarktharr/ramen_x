@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { AddButton, ground, say, Spot } from '../bits.tsx'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { AddButton, ground, keepFocus, say, Spot } from '../bits.tsx'
 import { pack, PACKS } from '../shop.ts'
 import { stageRef } from '../stage-ref.ts'
 import { set } from '../store.ts'
@@ -11,7 +11,8 @@ const clock = (ms: number) => { const s = Math.ceil(ms / 1000); return `${Math.f
 function chime() { try { const c = new AudioContext(); [660, 880].forEach((f, i) => { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.22; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7); o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.75) }); setTimeout(() => void c.close(), 1500) } catch { /* no sound on this device */ } }
 
 export function CookPage({ id }: { id: string }) {
-  const p = pack(id)!, [phase, setPhase] = useState<Phase>('ready'), [left, setLeft] = useState(WAIT), [end, setEnd] = useState<number | null>(null), was = useRef(id)
+  const p = pack(id)!, [phase, setPhase] = useState<Phase>('ready'), [left, setLeft] = useState(WAIT), [end, setEnd] = useState<number | null>(null), was = useRef(id), head = useRef<HTMLHeadingElement>(null)
+  useLayoutEffect(() => keepFocus(() => head.current), [phase])
   const cook = (t: number) => { stageRef.current?.cookTo.set('cook', t); stageRef.current?.wake() }
   const reset = () => { stageRef.current?.cookNow.delete('cook'); stageRef.current?.cookTo.delete('cook'); stageRef.current?.wake(); setPhase('ready'); setLeft(WAIT); setEnd(null) }
   useEffect(() => { set({ flavour: id }); if (was.current !== id) { was.current = id; if (phase === 'done') reset() } }, [id])
@@ -29,7 +30,7 @@ export function CookPage({ id }: { id: string }) {
     <section className="cookpage" style={ground(p)}>
       <Spot kind="cook" id={id} name="cook" className={`pot ${phase}`} />
       <div className="words">
-        <h1>{phase === 'ready' ? 'Boil 450 ml of water' : phase === 'pour' ? 'Noodles in, water on' : phase === 'wait' ? <span className="time" role="timer">{clock(left)}</span> : 'Stir, top and slurp'}</h1>
+        <h1 ref={head} tabIndex={-1}>{phase === 'ready' ? 'Boil 450 ml of water' : phase === 'pour' ? 'Noodles in, water on' : phase === 'wait' ? <span className="time" role="timer">{clock(left)}</span> : 'Stir, top and slurp'}</h1>
         {phase === 'ready' && <button type="button" className="loud" onClick={() => { setPhase('pour'); cook(2) }}><span>Start three minutes</span></button>}
         {phase === 'pour' && <button type="button" className="loud" disabled><span>Pouring</span></button>}
         {phase === 'wait' && <div className="act"><button type="button" className="loud" onClick={() => (end === null ? setEnd(Date.now() + left) : setEnd(null))}><span>{end === null ? 'Resume' : 'Pause'}</span></button><button type="button" className="quiet" onClick={() => finish(false)}><span>Skip the wait</span></button></div>}

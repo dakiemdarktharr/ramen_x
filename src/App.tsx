@@ -16,24 +16,33 @@ const viewKey = (r: Route) => r.page + (r.page === 'product' ? r.id : '')
 /** Pages that share an object carry it across. Between the others, a curtain of noodles passes. */
 const together = (a: Route, b: Route) => { const g = (r: Route) => (r.page === 'shop' || r.page === 'product' ? 'shop' : r.page === 'cart' || r.page === 'checkout' || r.page === 'order' ? 'cart' : r.page); return g(a) === g(b) }
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+/** How far each page of this visit was scrolled. Every entry of the browser history gets a name of its own, so Back returns to the same place and a new visit to the same page starts at the top. */
 const scrolls = new Map<string, number>()
+let entries = 0
+const entryOf = (state: unknown) => (state as { at?: string } | null)?.at ?? ''
+const nameEntry = (at = `${performance.timeOrigin}:${entries++}`) => { history.replaceState({ at }, ''); return at }
 const YELLOW = '#ffd45c'
 const groundOf = (r: Route, flavour: string) => (r.page === 'product' ? product(r.id)!.ground : r.page === 'cook' ? pack(r.id)!.ground : r.page === 'home' ? pack(flavour)!.ground : r.page === 'shop' ? '#ffffff' : r.page === 'about' || r.page === 'lost' ? '#dd2410' : YELLOW)
 
 export function App() {
   const s = useShop(), hash = useHash(), route = parse(hash), ready = useReady(), [shown, setShown] = useState(route), [leaving, setLeaving] = useState(false)
   const latest = useRef({ route, hash }); latest.current = { route, hash }
-  const curtain = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), back = useRef(false), busy = useRef(false), [up, setUp] = useState(false), at = useRef(hash)
+  const curtain = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), back = useRef(false), busy = useRef(false), [up, setUp] = useState(false), at = useRef(hash), entry = useRef(''), shownEntry = useRef('')
   const same = viewKey(shown) === viewKey(route), view = same ? route : shown
 
   useEffect(() => { void startStage(canvas.current!) }, [])
-  useEffect(() => { history.scrollRestoration = 'manual'; const f = () => { back.current = true }, c = () => { back.current = false }; addEventListener('popstate', f); addEventListener('click', c, true); return () => { removeEventListener('popstate', f); removeEventListener('click', c, true) } }, [])
+  useEffect(() => {
+    history.scrollRestoration = 'manual'; shownEntry.current = entry.current = entryOf(history.state) || nameEntry()
+    // Following a link is a popstate too. Only an entry that already has a name was reached with Back or Forward.
+    const f = () => { const old = entryOf(history.state); back.current = !!old; entry.current = old || nameEntry(location.hash === at.current ? shownEntry.current : undefined) }
+    addEventListener('popstate', f); return () => removeEventListener('popstate', f)
+  }, [])
 
   useEffect(() => {
-    if (same) { at.current = hash; return }
+    if (same) { at.current = hash; shownEntry.current = entry.current; return }
     if (busy.current) return
-    busy.current = true; scrolls.set(at.current, scrollY)
-    const swap = () => { at.current = latest.current.hash; setShown(latest.current.route); setLeaving(false) }
+    busy.current = true; scrolls.set(shownEntry.current, scrollY)
+    const swap = () => { at.current = latest.current.hash; shownEntry.current = entry.current; setShown(latest.current.route); setLeaving(false) }
     const el = curtain.current!, soft = together(shown, latest.current.route)
     if (calm || soft) { setLeaving(true); setTimeout(() => { busy.current = false; swap() }, calm ? 0 : 120); return }
     stageRef.current?.hold(); el.hidden = false
@@ -48,7 +57,7 @@ export function App() {
   const key = viewKey(view), first = useRef(true)
   useLayoutEffect(() => {
     if (first.current) { first.current = false; return }
-    scrollTo(0, back.current ? scrolls.get(location.hash) ?? 0 : 0); back.current = false
+    scrollTo(0, back.current ? scrolls.get(entry.current) ?? 0 : 0); back.current = false
     document.querySelector<HTMLElement>('main')?.focus({ preventScroll: true })
   }, [key])
   useLayoutEffect(() => { stageRef.current?.sync() })

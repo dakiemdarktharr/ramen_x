@@ -18,18 +18,25 @@ let said: ((s: string) => void) | null = null
 export const say = (s: string) => said?.(s)
 export function Voice() { const [t, setT] = useState(''); said = setT; return <p className="hidden" role="status">{t}</p> }
 
-const bump = () => { const c = document.querySelector('.cartlink'); c?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.16, .9)' }, { transform: 'scale(.95, 1.08)' }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' }) }
-/** Adds to the cart and throws the packet there. */
+let used: Element | null = null
+addEventListener('focusin', e => { used = e.target as Element })
+/** Call after a render that may have taken away the control in use: the focus then moves to `next` and is not lost. */
+export const keepFocus = (next: () => HTMLElement | null | undefined) => { const a = document.activeElement; if ((!a || a === document.body) && used && !used.isConnected) next()?.focus({ preventScroll: true }) }
+
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+const bump = () => { if (!calm) document.querySelector('.cartlink')?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.16, .9)' }, { transform: 'scale(.95, 1.08)' }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' }) }
+/** Adds to the cart and throws the packet there. A full button is not `disabled`, because that would drop the focus in the middle of the page. */
 export function AddButton({ id, n = 1, children, className = 'loud', from }: { id: string; n?: number; children: ReactNode; className?: string; from?: string }) {
   const ref = useRef<HTMLButtonElement>(null), p = product(id)!, full = !room(useShop().cart, id)
-  return <button ref={ref} type="button" className={className} disabled={full} aria-label={full ? undefined : `Add ${n > 1 ? `${n} ` : ''}${p.name} to cart`} onClick={() => {
+  return <button ref={ref} type="button" className={className} aria-disabled={full} aria-label={full ? undefined : `Add ${n > 1 ? `${n} ` : ''}${p.name} to cart`} onClick={() => {
+    if (full) return
     addQty(id, n); say(`${p.name} added. ${get().cart[id]} in your cart.`)
     const spot = document.querySelector(from ?? `[data-3d="pack"][data-id="${id}"]`), cart = document.querySelector('.cartlink')!
     if (stageRef.current && spot) stageRef.current.toss(id, spot, cart, bump); else bump()
   }}><span>{full ? `${MOST} is the most` : children}</span></button>
 }
 export function Qty({ n, set, name, min = 1, max = MOST }: { n: number; set: (n: number) => void; name: string; min?: number; max?: number }) {
-  return <div className="qty" role="group" aria-label={`How many ${name}`}><button type="button" aria-label="One fewer" disabled={n <= min} onClick={() => set(n - 1)}><Icon d="M5 12h14" /></button><output aria-live="polite">{n}</output><button type="button" aria-label="One more" disabled={n >= max} onClick={() => set(n + 1)}><Icon d="M5 12h14M12 5v14" /></button></div>
+  return <div className="qty" role="group" aria-label={`How many ${name}`}><button type="button" aria-label="One fewer" aria-disabled={n <= min} onClick={() => { if (n > min) set(n - 1) }}><Icon d="M5 12h14" /></button><output aria-live="polite">{n}</output><button type="button" aria-label="One more" aria-disabled={n >= max} onClick={() => { if (n < max) set(n + 1) }}><Icon d="M5 12h14M12 5v14" /></button></div>
 }
 export const Icon = ({ d }: { d: string }) => <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
 export const Heat = ({ p, words }: { p: Pack; words: readonly string[] }) => <span className="heat">{words[p.heat]}{p.vegan ? ', vegan' : ''}</span>
