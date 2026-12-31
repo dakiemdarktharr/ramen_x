@@ -60,6 +60,16 @@ const parts = {
   async 'damaged storage'(ok) {
     const p = await open('#/cart', {}, { 'hup:cart:1': '{"burnt-garlic":"9","bowl":2,"evil":1}', 'hup:order:1': '{{{' }); ok(await cartN(p) === '2', 'only the good line is kept'); await end(ok, p, 'damaged storage')
   },
+  async 'cart limits and totals'(ok) {
+    const cart = c => ({ 'hup:cart:1': JSON.stringify(c) }), said = p => p.locator('p.hidden').innerText(), dozen = { 'burnt-garlic': 6, 'crab-tomato': 6 }
+    let p = await open('#/shop/burnt-garlic', { query: '?flat' }, cart({ 'burnt-garlic': 20 })); for (let i = 0; i < 9 && await p.locator('.qty button:last-child').isEnabled(); i++) await p.click('.qty button:last-child')
+    ok(/\$15\.60/.test(await text(p, '.act .loud')), 'only as many as still fit can be chosen', await text(p, '.act .loud')); await p.click('.act .loud'); ok(await cartN(p) === '24', 'and all of them are added', await cartN(p)); await end(ok, p, 'most of one')
+    p = await open('', { query: '?flat' }, cart({ 'burnt-garlic': 24, 'crab-tomato': 24 })); await p.click('.dozen .loud'); ok(/^8 packs added\. 56 in/.test(await said(p)), 'says how many packs really went in', await said(p)); await end(ok, p, 'dozen')
+    p = await open('#/checkout', { query: '?flat' }, cart(dozen)); await p.click('.choices label:has-text("Express")'); const total = await text(p, '.sums dd.total'); await p.click('.cartlink'); await settle(p); ok(await text(p, '.sums dd.total') === total, 'the cart shows the total of the chosen delivery', await text(p, '.sums dd.total')); await p.click('.cart .loud.wide'); await settle(p); await p.click('.notice .quiet')
+    await p.evaluate(async () => { document.querySelector('.checkout .loud').click(); await new Promise(r => setTimeout(r, 30)); location.hash = '#/shop' }); await settle(p); ok(await cartN(p) === '0', 'a placed order empties the cart, even when the visitor leaves at once', await cartN(p)); ok(await p.evaluate(() => !!localStorage['hup:order:1']), 'the order is kept')
+    await p.evaluate(() => { localStorage['hup:cart:1'] = '{"bowl":3}'; dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })) }); await p.waitForTimeout(100); ok(await cartN(p) === '3', 'a page brought back by Back reads the cart again', await cartN(p))
+    await p.evaluate(() => { location.hash = '#/checkout' }); await settle(p); ok(await p.locator('[name=speed]').first().isChecked(), 'the next order starts with standard delivery'); ok(await p.locator('[name=email]').inputValue() === '', 'and without the last address'); await end(ok, p, 'totals')
+  },
   async 'cooking'(ok) {
     const p = await open('#/cook'); await press(p, '.cookpage .loud'); await p.waitForSelector('.time', { timeout: 30000 }); await p.waitForTimeout(1500); ok(/2:5\d/.test(await h1(p)), 'clock runs', await h1(p)); await press(p, '.cookpage .loud'); const a = await h1(p); await p.waitForTimeout(1400); ok(a === await h1(p), 'pause holds'); await press(p, '.cookpage .loud'); await press(p, '.cookpage .quiet'); await p.waitForTimeout(2800); ok(/slurp/.test(await h1(p)), 'skip finishes'); await press(p, '.cookpage .loud'); ok(await cartN(p) === '1', 'adds what was cooked'); await press(p, '.cookpage .quiet'); ok(/Boil/.test(await h1(p)), 'starts again'); await end(ok, p, 'cooking')
   },

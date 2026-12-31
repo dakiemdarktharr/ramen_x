@@ -66,6 +66,10 @@ export function setQty(cart: Cart, id: string, n: number): Cart {
   if (q) next[id] = q; else delete next[id]
   return next
 }
+/** Adds several things at once, each up to the most. */
+export const addAll = (cart: Cart, more: Cart): Cart => Object.entries(more).reduce((c, [id, n]) => setQty(c, id, (c[id] ?? 0) + n), cart)
+/** How many more of one thing still fit in the cart. */
+export const room = (cart: Cart, id: string) => Math.max(0, MOST - (cart[id] ?? 0))
 export const count = (c: Cart) => Object.values(c).reduce((a, b) => a + b, 0)
 export const packCount = (c: Cart) => PACKS.reduce((n, p) => n + (c[p.id] ?? 0), 0)
 /** Tops the cart up to a full dozen, always adding the flavour there is least of. */

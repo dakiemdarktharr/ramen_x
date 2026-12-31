@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AddButton, ground, say, Spot } from '../bits.tsx'
-import { BOX, count, fillBox, money, pack, PACKS, totals } from '../shop.ts'
+import { addAll, count, fillBox, money, pack, PACKS, totals } from '../shop.ts'
 import { photo, stageRef } from '../stage-ref.ts'
 import { set, useShop } from '../store.ts'
 import { Cell } from './Cell.tsx'
@@ -30,7 +30,7 @@ export function Home() {
       <section className="dozen teeth">
         <div className="words">
           <h2>A box of twelve ships free</h2>
-          <button type="button" className="loud" onClick={() => { const next = { ...s.cart }; for (const [id, n] of Object.entries(DOZEN)) next[id] = Math.min(24, (next[id] ?? 0) + n); set({ cart: next }); say(`${BOX} packs added. ${count(next)} in your cart.`); location.hash = '#/cart' }}><span>Add two of each, {money(totals(DOZEN).total)}</span></button>
+          <button type="button" className="loud" onClick={() => { const next = addAll(s.cart, DOZEN), got = count(next) - count(s.cart); set({ cart: next }); say(`${got} ${got === 1 ? 'pack' : 'packs'} added. ${count(next)} in your cart.`); location.hash = '#/cart' }}><span>Add two of each, {money(totals(DOZEN).total)}</span></button>
         </div>
         <Spot kind="carton" name="carton" data-items={PACKS.flatMap(f => [f.id, f.id]).join(',')} />
       </section>

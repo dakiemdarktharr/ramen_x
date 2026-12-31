@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { AddButton, ground, Heat, Qty, Spot } from '../bits.tsx'
-import { HEAT, money, PRODUCTS, product, type Pack, type Ware } from '../shop.ts'
+import { HEAT, money, PRODUCTS, product, room, type Pack, type Ware } from '../shop.ts'
+import { useShop } from '../store.ts'
 import { Foot } from './About.tsx'
 
 export function ProductPage({ id }: { id: string }) {
-  const p = product(id)!, [n, setN] = useState(1), next = PRODUCTS[(PRODUCTS.indexOf(p) + 1) % PRODUCTS.length]
+  const p = product(id)!, [wanted, setN] = useState(1), most = Math.max(1, room(useShop().cart, id)), n = Math.min(wanted, most), next = PRODUCTS[(PRODUCTS.indexOf(p) + 1) % PRODUCTS.length]
   return (
     <>
       <section className={`item ${p.kind}`} style={ground(p)}>
@@ -13,7 +14,7 @@ export function ProductPage({ id }: { id: string }) {
           <h1>{p.name}</h1>
           <p className="says">{p.says}</p>
           <p className="facts"><b>{money(p.price)}</b>{p.kind === 'ramen' && <Heat p={p} words={HEAT} />}</p>
-          <div className="act"><Qty n={n} set={setN} name={p.name} /><AddButton id={id} n={n} from=".item .main">Add to cart, {money(p.price * n)}</AddButton></div>
+          <div className="act"><Qty n={n} set={setN} name={p.name} max={most} /><AddButton id={id} n={n} from=".item .main">Add to cart, {money(p.price * n)}</AddButton></div>
         </div>
         <div className="show">
           <Spot kind={p.kind === 'ware' ? 'ware' : 'pack'} id={id} name={`item:${id}`} className="main" data-lean={-0.3} />

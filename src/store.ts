@@ -16,7 +16,9 @@ export const useShop = () => useSyncExternalStore(sub, get)
 export const changeQty = (id: string, n: number) => set({ cart: setQty(state.cart, id, n) })
 export const addQty = (id: string, n = 1) => changeQty(id, (state.cart[id] ?? 0) + n)
 export const useSample = () => set({ address: SAMPLE })
-addEventListener('storage', e => { if (e.key === CART) { state = { ...state, cart: cleanCart(read(CART)) }; ls.forEach(l => l()) } })
+const reread = () => { state = { ...state, cart: cleanCart(read(CART)) }; ls.forEach(l => l()) }
+addEventListener('storage', e => { if (e.key === CART || e.key === null) reread() }) // null: everything was cleared
+addEventListener('pageshow', e => { if (e.persisted) reread() }) // brought back by the Back button, having missed what other tabs did
 
 export type Route = { page: 'home' | 'about' | 'cart' | 'checkout' | 'order' | 'lost' } | { page: 'shop'; show: Filter } | { page: 'product' | 'cook'; id: string }
 export function parse(hash: string): Route {

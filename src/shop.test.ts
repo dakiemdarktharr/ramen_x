@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { arrives, BOX, checkAddress, cleanCart, cleanOrder, COUNTRIES, count, fillBox, FILTERS, makeOrder, matches, MOST, packCount, PACKS, PRODUCTS, SAMPLE, setQty, totals } from './shop.ts'
+import { addAll, arrives, BOX, checkAddress, cleanCart, cleanOrder, COUNTRIES, count, fillBox, FILTERS, makeOrder, matches, MOST, packCount, PACKS, PRODUCTS, room, SAMPLE, setQty, totals } from './shop.ts'
 
 test('every product is complete and every filter finds something', () => {
   assert.equal(new Set(PRODUCTS.map(p => p.id)).size, PRODUCTS.length)
@@ -36,3 +36,7 @@ test('an order keeps no personal details and its price is worked out again when 
   assert.equal(cleanOrder({ ...o, total: 1 })!.total, o.total); assert.equal(cleanOrder({ ...o, number: '<img>' }), null); assert.equal(cleanOrder({ ...o, items: {} }), null); assert.equal(count(o.items), 2)
 })
 test('delivery days skip weekends', () => { const d = arrives(makeOrder({ bowl: 1 }, 'express', new Date(2026, 0, 2, 12).getTime(), 0)); assert.equal(d.getDay(), 2) })
+test('adding several things stops at the most of each and leaves the first cart alone', () => {
+  const c = { 'burnt-garlic': 23, bowl: 1 }; assert.deepEqual(addAll(c, { 'burnt-garlic': 2, 'crab-tomato': 2, nope: 1 }), { 'burnt-garlic': MOST, bowl: 1, 'crab-tomato': 2 }); assert.deepEqual(c, { 'burnt-garlic': 23, bowl: 1 })
+  assert.equal(room(c, 'burnt-garlic'), 1); assert.equal(room(c, 'crab-tomato'), MOST); assert.equal(room({ bowl: MOST }, 'bowl'), 0)
+})
