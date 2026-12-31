@@ -78,7 +78,7 @@ const parts = {
 }
 const names = Object.keys(parts), { chosen, error } = choose(names, selectors), wrong = !/^(https?|file):/.test(base) || !URL.canParse(base) ? `${JSON.stringify(base)} is not an address. The address comes first, then the scenario names.` : error
 if (wrong) { console.error(wrong); process.exit(EXIT.selection) }
-// Each scenario has a browser of its own, so drawing that is still queued on a slow computer cannot hold up the next one.
-const alone = Object.fromEntries(names.map(n => [n, async ok => { const b = await launch(); try { await browser.run(b, () => parts[n](ok)) } finally { await b.close() } }]))
-const result = summarise(await run(alone, chosen, { lanes: Number(process.env.LANES) || 3 }), names.length)
+// Each scenario has a browser of its own, so one that gets stuck, and drawing that is still queued on a slow computer, cannot hold up the next one.
+const within = async go => { const b = await launch(); try { return await browser.run(b, go) } finally { await b.close() } }
+const result = summarise(await run(parts, chosen, { within, lanes: Number(process.env.LANES) || 3 }), names.length)
 console.log(result.text); process.exit(result.code)

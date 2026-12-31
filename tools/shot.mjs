@@ -2,9 +2,10 @@
 import { chromium } from 'playwright-core'
 import { readdirSync } from 'node:fs'
 // The newest Chromium that Playwright has put on this computer, looked up only when a browser is wanted. ANGLE=d3d11-warp draws without a graphics card.
-const installed = () => { const root = `${process.env.LOCALAPPDATA}/ms-playwright`, dir = readdirSync(root).filter(d => /^chromium-\d+$/.test(d)).sort().at(-1); return `${root}/${dir}/chrome-win64/chrome.exe` }
+export const newest = dirs => dirs.filter(d => /^chromium-\d+$/.test(d)).sort((a, b) => a.slice(9) - b.slice(9)).at(-1)
+const installed = () => { const root = `${process.env.LOCALAPPDATA}/ms-playwright`; return `${root}/${newest(readdirSync(root))}/chrome-win64/chrome.exe` }
 export const launch = () => chromium.launch({ executablePath: process.env.CHROME || installed(), args: [`--use-angle=${process.env.ANGLE || 'd3d11'}`, '--allow-file-access-from-files'] })
-if (process.argv[1].endsWith('shot.mjs')) {
+if (process.argv[1]?.endsWith('shot.mjs')) {
   const [out, ...jobs] = process.argv.slice(2), b = await launch()
   await Promise.all(jobs.map(async j => {
     const [name, url, size, js] = j.split('~'), [width, height] = size.split('x').map(Number), p = await (await b.newContext({ viewport: { width, height }, hasTouch: width < 700, isMobile: width < 700 })).newPage()

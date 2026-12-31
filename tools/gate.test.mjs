@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { choose, run, summarise } from './gate.mjs'
+import { newest } from './shot.mjs'
 const NAMES = ['mouse', 'keyboard and history', 'keyboard checkout'], good = async ok => { ok(true, 'one'); ok(1, 'two') }
 const go = async (scenarios, o = {}) => { const lines = [], records = await run(scenarios, o.chosen ?? Object.keys(scenarios), { log: (...a) => lines.push(a.join(' ')), ...o }); return { ...summarise(records, Object.keys(scenarios).length), log: lines.join('\n') } }
 
@@ -29,3 +30,10 @@ test('a scenario that never ends fails the run', async () => { const r = await g
 test('a scenario that was never started fails the run', () => { const r = summarise([{ name: 'a', started: false, completed: false, error: '', passed: 0, failed: 0 }]); assert.equal(r.code, 1); assert.match(r.text, /a: never started/) })
 test('a check that was not awaited is a failure', async () => { const r = await go({ a: async ok => { ok(Promise.resolve(false), 'forgot') } }); assert.equal(r.failedChecks, 1); assert.equal(r.code, 1); assert.match(r.log, /not awaited/) })
 test('no more scenarios run at once than there are lanes', async () => { let now = 0, most = 0; const s = async ok => { most = Math.max(most, ++now); await new Promise(r => setTimeout(r, 5)); now--; ok(true, 'x') }; for (const lanes of [1, 2]) { most = 0; assert.equal((await go({ a: s, b: s, c: s, d: s }, { lanes })).completed, 4); assert.equal(most, lanes) } })
+test('what surrounds a scenario is closed before the next one starts, also when the scenario never ends or breaks', async () => {
+  const seen = [], within = async go => { seen.push('open'); try { return await go() } finally { seen.push('close') } }, r = await go({ a: () => new Promise(() => {}), b: async () => { throw new Error('gone') }, c: good }, { timeout: 30, lanes: 1, within })
+  assert.deepEqual(seen, ['open', 'close', 'open', 'close', 'open', 'close']); assert.deepEqual([r.completed, r.failed, r.code], [1, 2, 1])
+})
+test('a scenario whose surroundings cannot be opened fails, and the next one still runs', async () => { let n = 0; const r = await go({ a: good, b: good }, { lanes: 1, within: go => { if (!n++) throw new Error('no browser'); return go() } }); assert.equal(r.code, 1); assert.deepEqual([r.completed, r.failed], [1, 1]); assert.match(r.text, /a: stopped, no browser/) })
+test('checks that a given-up scenario still makes are not counted', async () => { const late = ok => new Promise(r => setTimeout(() => { ok(false, 'too late'); r() }, 40)), r = await go({ a: late, b: async ok => { await new Promise(r => setTimeout(r, 90)); ok(true, 'fine') } }, { timeout: 20, lanes: 1 }); assert.equal(r.failedChecks, 0); assert.doesNotMatch(r.log, /too late/) })
+test('the newest Chromium is found by number, not by spelling', () => assert.equal(newest(['chromium-999', 'chromium-1228', 'chromium_headless_shell-2000', 'ffmpeg-1011']), 'chromium-1228'))
