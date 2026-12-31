@@ -1,10 +1,11 @@
 // node tools/behaviour.mjs [url] [part of a scenario name]...  uses the shop the way people do and counts what was checked
 // LANES sets how many scenarios run at once. Exit code: 0 passed, 1 not passed, 2 nothing was run because the address or a name is wrong.
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { choose, EXIT, run, summarise } from './gate.mjs'
 import { launch } from './shot.mjs'
-const [base = 'http://localhost:5195/', ...selectors] = process.argv.slice(2); let b
+const [base = 'http://localhost:5195/', ...selectors] = process.argv.slice(2), browser = new AsyncLocalStorage()
 const open = async (hash = '', o = {}, seed) => {
-  const c = await b.newContext({ viewport: { width: 1440, height: 900 }, ...o }), p = await c.newPage(); p.bad = []
+  const c = await browser.getStore().newContext({ viewport: { width: 1440, height: 900 }, ...o }), p = await c.newPage(); p.bad = []
   p.on('console', m => /error|warning/.test(m.type()) && p.bad.push(m.text().slice(0, 200))); p.on('pageerror', e => p.bad.push(e.message)); p.on('request', r => { if (!/^(data|blob|file):/.test(r.url()) && !r.url().startsWith(base.split('?')[0]) && !base.startsWith('http')) p.bad.push('asked for ' + r.url()) })
   if (seed) await p.addInitScript(s => { if (!sessionStorage.seeded) { sessionStorage.seeded = 1; for (const k in s) localStorage[k] = s[k] } }, seed)
   await p.goto(base + (o.query ?? '') + hash); await p.waitForFunction(() => !document.querySelector('.shell[inert]'), null, { timeout: 15000 }); await p.waitForTimeout(900); return p
@@ -77,5 +78,7 @@ const parts = {
 }
 const names = Object.keys(parts), { chosen, error } = choose(names, selectors), wrong = !/^(https?|file):/.test(base) || !URL.canParse(base) ? `${JSON.stringify(base)} is not an address. The address comes first, then the scenario names.` : error
 if (wrong) { console.error(wrong); process.exit(EXIT.selection) }
-b = await launch(); const result = summarise(await run(parts, chosen, { lanes: Number(process.env.LANES) || 3 }), names.length)
-await b.close(); console.log(result.text); process.exit(result.code)
+// Each scenario has a browser of its own, so drawing that is still queued on a slow computer cannot hold up the next one.
+const alone = Object.fromEntries(names.map(n => [n, async ok => { const b = await launch(); try { await browser.run(b, () => parts[n](ok)) } finally { await b.close() } }]))
+const result = summarise(await run(alone, chosen, { lanes: Number(process.env.LANES) || 3 }), names.length)
+console.log(result.text); process.exit(result.code)
