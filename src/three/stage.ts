@@ -61,7 +61,7 @@ export class Stage {
   private resize() {
     const r = document.documentElement; this.W = r.clientWidth; this.H = innerHeight + PAD * 2
     this.ratio = Math.min(devicePixelRatio, this.level > 1 ? 0.6 : this.level ? 1 : this.W < 700 ? 1.75 : 2); this.st.gl.setPixelRatio(this.ratio); this.st.gl.setSize(this.W, this.H, false)
-    this.canvas.style.width = `${this.W}px`; this.canvas.style.height = `${this.H}px`; this.st.frame(this.W, this.H)
+    this.canvas.style.width = `${this.W}px`; this.canvas.style.height = `${this.H}px`; this.st.frame(this.W, this.H); this.stirred = true
   }
   /** Drawing has been too slow for a while: draws fewer pixels from now on. */
   private ease() {

@@ -28,12 +28,12 @@ const bump = () => { if (!calm) document.querySelector('.cartlink')?.animate([{ 
 /** Adds to the cart and throws the packet there. A full button is not `disabled`, because that would drop the focus in the middle of the page. */
 export function AddButton({ id, n = 1, children, className = 'loud', from }: { id: string; n?: number; children: ReactNode; className?: string; from?: string }) {
   const ref = useRef<HTMLButtonElement>(null), p = product(id)!, full = !room(useShop().cart, id)
-  return <button ref={ref} type="button" className={className} aria-disabled={full} aria-label={full ? undefined : `Add ${n > 1 ? `${n} ` : ''}${p.name} to cart`} onClick={() => {
+  return <button ref={ref} type="button" className={className} aria-disabled={full} onClick={() => {
     if (full) return
     addQty(id, n); say(`${p.name} added. ${get().cart[id]} in your cart.`)
     const spot = document.querySelector(from ?? `[data-3d="pack"][data-id="${id}"]`), cart = document.querySelector('.cartlink')!
     if (stageRef.current && spot) stageRef.current.toss(id, spot, cart, bump); else bump()
-  }}><span>{full ? `${MOST} is the most` : children}</span></button>
+  }}><span>{full ? `${MOST} is the most` : children}<span className="hidden">: {n > 1 && `${n} `}{p.name}</span></span></button>
 }
 export function Qty({ n, set, name, min = 1, max = MOST }: { n: number; set: (n: number) => void; name: string; min?: number; max?: number }) {
   return <div className="qty" role="group" aria-label={`How many ${name}`}><button type="button" aria-label="One fewer" aria-disabled={n <= min} onClick={() => { if (n > min) set(n - 1) }}><Icon d="M5 12h14" /></button><output aria-live="polite">{n}</output><button type="button" aria-label="One more" aria-disabled={n >= max} onClick={() => { if (n < max) set(n + 1) }}><Icon d="M5 12h14M12 5v14" /></button></div>
