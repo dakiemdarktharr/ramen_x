@@ -35,6 +35,11 @@ test('an order keeps no personal details and its price is worked out again when 
   const o = makeOrder({ 'burnt-garlic': 2 }, 'standard', Date.UTC(2026, 0, 2, 12), 0.5); assert.deepEqual(Object.keys(o).sort(), ['items', 'number', 'placed', 'speed', 'total'])
   assert.equal(cleanOrder({ ...o, total: 1 })!.total, o.total); assert.equal(cleanOrder({ ...o, number: '<img>' }), null); assert.equal(cleanOrder({ ...o, items: {} }), null); assert.equal(count(o.items), 2)
 })
+test('a damaged order number cannot stop the shop opening', () => {
+  const order = makeOrder({ bowl: 1 }, 'standard', 12345, 0.5)
+  assert.equal(cleanOrder({ ...order, number: { toString: null } }), null)
+  assert.equal(cleanOrder({ ...order, number: [order.number] }), null)
+})
 test('delivery days skip weekends', () => { const d = arrives(makeOrder({ bowl: 1 }, 'express', new Date(2026, 0, 2, 12).getTime(), 0)); assert.equal(d.getDay(), 2) })
 test('adding several things stops at the most of each and leaves the first cart alone', () => {
   const c = { 'burnt-garlic': 23, bowl: 1 }; assert.deepEqual(addAll(c, { 'burnt-garlic': 2, 'crab-tomato': 2, nope: 1 }), { 'burnt-garlic': MOST, bowl: 1, 'crab-tomato': 2 }); assert.deepEqual(c, { 'burnt-garlic': 23, bowl: 1 })

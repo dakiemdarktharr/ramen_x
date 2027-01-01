@@ -110,7 +110,7 @@ export function makeOrder(items: Cart, speed: Speed, now: number, random: number
 export function cleanOrder(raw: unknown): Order | null {
   if (!raw || typeof raw !== 'object') return null
   const o = raw as Order, items = cleanCart(o.items)
-  if (!/^HUP-\d{4}$/.test(String(o.number)) || !count(items) || !Number.isFinite(o.placed) || Math.abs(o.placed) > 8e15) return null
+  if (typeof o.number !== 'string' || !/^HUP-\d{4}$/.test(o.number) || !count(items) || !Number.isFinite(o.placed) || Math.abs(o.placed) > 8e15) return null
   const speed: Speed = o.speed === 'express' ? 'express' : 'standard'
   return { number: o.number, items, speed, total: totals(items, speed).total, placed: o.placed }
 }
