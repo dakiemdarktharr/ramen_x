@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AddButton, ground, say, Spot } from '../bits.tsx'
 import { addAll, count, fillBox, money, pack, PACKS, totals } from '../shop.ts'
 import { photo, stageRef, useReady } from '../stage-ref.ts'
@@ -45,6 +45,14 @@ let stillStep = 0
 /** Scrolling only moves the cooking forward. Scrolling back never un-cooks it. */
 function Story({ id }: { id: string }) {
   const ref = useRef<HTMLElement>(null), ready = useReady(), [step, setStep] = useState(() => Math.max(stillStep, stageRef.current?.stepAt('story') ?? 0))
+  // Seed the first model before App syncs the stage. A returning model keeps its own fractional progress.
+  useLayoutEffect(() => {
+    const st = stageRef.current
+    if (st && stillStep && !st.cookNow.has('story')) {
+      st.cookNow.set('story', stillStep)
+      st.cookTo.set('story', stillStep)
+    }
+  }, [ready])
   useEffect(() => {
     const st = stageRef.current, forward = (i: number) => setStep(s => Math.max(s, i))
     let far = Math.max(step, st?.cookTo.get('story') ?? 0)

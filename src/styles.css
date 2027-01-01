@@ -106,7 +106,8 @@ nav.pill a:not([aria-current]):hover { background: #5b1a22; }
 .cell { overflow: clip; }
 .cell a:focus-visible { outline: none; }
 .cell:has(a:focus-visible) { box-shadow: inset 0 0 0 4px var(--on); }
-.buy { display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center; margin-top: 20px; }
+.buy { pointer-events: none; display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center; margin-top: 20px; }
+.buy .add { pointer-events: auto; }
 .add[aria-disabled=true] { padding-inline: 10px; white-space: normal; }
 .price { font-weight: 700; font-size: var(--mid); font-variant-numeric: tabular-nums; }
 

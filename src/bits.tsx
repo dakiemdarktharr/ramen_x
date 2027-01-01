@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { LOGO } from './glyph.ts'
 import { BOX, MOST, product, room, type Pack } from './shop.ts'
-import { photo, stageRef } from './stage-ref.ts'
+import { photo, reducedMotion, stageRef } from './stage-ref.ts'
 import { addQty, changeQty, get, useShop } from './store.ts'
 
 export const Logo = ({ label = 'Hup' }: { label?: string }) => <svg className="logo" viewBox="-0.25 -1.82 5.35 2.44" role="img" aria-label={label}><path d={LOGO} fill="none" stroke="currentColor" strokeWidth="0.072" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -30,8 +30,7 @@ addEventListener('focusin', e => { used = e.target as Element })
 /** Call after a render that may have taken away the control in use: the focus then moves to `next` and is not lost. */
 export const keepFocus = (next: () => HTMLElement | null | undefined) => { const a = document.activeElement; if ((!a || a === document.body) && used && !used.isConnected) next()?.focus({ preventScroll: true }) }
 
-const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
-const bump = () => { if (!calm) document.querySelector('.cartlink')?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.16, .9)' }, { transform: 'scale(.95, 1.08)' }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' }) }
+const bump = () => { if (!reducedMotion.matches) document.querySelector('.cartlink')?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.16, .9)' }, { transform: 'scale(.95, 1.08)' }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' }) }
 /** Adds to the cart and throws the packet there. A full button is not `disabled`, because that would drop the focus in the middle of the page. */
 export function AddButton({ id, n = 1, children, className = 'loud', from }: { id: string; n?: number; children: ReactNode; className?: string; from?: string }) {
   const ref = useRef<HTMLButtonElement>(null), p = product(id)!, full = !room(useShop().cart, id)

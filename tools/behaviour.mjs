@@ -510,6 +510,106 @@ const parts = {
     ok(pictures.size === 8, 'each cut shows its own dry and loose noodles', pictures.size)
     await end(ok, p, 'flat pictures')
   },
+  async 'first bowl after still steps'(ok) {
+    const p = await open('#/', { reducedMotion: 'no-preference', init: () => {
+      const decode = HTMLImageElement.prototype.decode, wait = new Promise(resolve => { window.showModels = resolve })
+      HTMLImageElement.prototype.decode = async function () { await wait; return decode.call(this) }
+    } })
+    const bottom = () => p.evaluate(() => scrollTo(0, document.querySelector('.story').getBoundingClientRect().bottom + scrollY - innerHeight))
+    const bowl = '.story .spot', steps = () => p.locator('.story li.done').count()
+    await bottom()
+    await p.waitForFunction(() => document.querySelectorAll('.story li.done').length === 4)
+    ok(await p.locator('.story .still').isVisible(), 'all four steps finish on the still picture')
+    await p.evaluate(() => window.showModels()); await models(p)
+    await p.waitForFunction(() => document.querySelector('.stage canvas').style.transform !== '')
+    const first = await look(p, bowl)
+    await p.waitForTimeout(1200)
+    const last = await atRest(p, bowl)
+    ok(await steps() === 4 && apart(first, last) < 1, 'the first model already shows the completed bowl', apart(first, last))
+    await p.click('nav.pill a[href="#/about"]'); await settle(p)
+    await p.click('.pill.home'); await settle(p); await bottom()
+    const back = await atRest(p, bowl)
+    ok(await steps() === 4 && apart(last, back) < 1, 'returning Home keeps the finished model', apart(last, back))
+    await end(ok, p, 'still to model')
+  },
+  async 'changing motion while shopping'(ok) {
+    for (const query of ['?flat', '']) for (const reduce of [true, false]) {
+      const p = await open('#/shop', { query, reducedMotion: reduce ? 'no-preference' : 'reduce', init: () => {
+        const animate = Element.prototype.animate
+        window.moves = []; window.draws = 0
+        Element.prototype.animate = function (...args) {
+          if (this.matches('.cartlink, .curtain')) window.moves.push(this.className)
+          return animate.apply(this, args)
+        }
+        if (window.WebGL2RenderingContext) {
+          const gl = WebGL2RenderingContext.prototype, draw = gl.drawElements
+          gl.drawElements = function (...args) { window.draws++; return draw.apply(this, args) }
+        }
+      } })
+      if (!query) await models(p)
+      await p.emulateMedia({ reducedMotion: reduce ? 'reduce' : 'no-preference' })
+      await p.waitForFunction(value => matchMedia('(prefers-reduced-motion: reduce)').matches === value, reduce)
+      const label = (query ? 'flat' : '3D') + (reduce ? ' on' : ' off')
+      await p.waitForFunction(async () => {
+        const n = window.draws
+        for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame)
+        return n === window.draws
+      })
+      const start = await p.evaluate(() => {
+        const n = window.draws
+        document.querySelector('[data-cell=burnt-garlic] .add').click()
+        return n
+      })
+      await p.waitForTimeout(1100)
+      const [bump, draws] = await p.evaluate(() => [window.moves.filter(n => n.includes('cartlink')).length, window.draws])
+      ok(await cartN(p) === '1' && bump === (reduce ? 0 : 1), label + ' changes cart feedback without reloading', bump)
+      if (!query) ok(start > 0 && (reduce ? draws === start : draws > start), label + ' changes the packet flight', draws - start)
+      await p.click('.pill.home'); await settle(p)
+      const curtains = await p.evaluate(() => window.moves.filter(n => n.includes('curtain')).length)
+      ok(await p.locator('.hero').isVisible() && curtains === (reduce ? 0 : 2), label + ' changes the page transition', curtains)
+      await end(ok, p, label)
+    }
+  },
+  async 'the whole product card opens'(ok) {
+    for (const part of ['price', 'gap']) {
+      const p = await open('#/shop', { query: '?flat', reducedMotion: 'reduce' })
+      const card = p.locator('[data-cell=burnt-garlic]')
+      await card.scrollIntoViewIfNeeded()
+      const price = await card.locator('.price').boundingBox(), add = await card.locator('.add').boundingBox()
+      const x = part === 'price' ? price.x + price.width / 2 : (price.x + price.width + add.x) / 2
+      await p.mouse.click(x, price.y + price.height / 2); await settle(p)
+      ok(p.url().endsWith('#/shop/burnt-garlic') && await p.locator('.item').isVisible() && await cartN(p) === '0', 'clicking the ' + part + ' opens the product')
+      await end(ok, p, part)
+    }
+  },
+  async 'reducing motion during a turn'(ok) {
+    const p = await open('#/shop/burnt-garlic', { reducedMotion: 'no-preference', init: () => {
+      const gl = WebGL2RenderingContext.prototype, draw = gl.drawElements
+      window.draws = 0
+      gl.drawElements = function (...args) { window.draws++; return draw.apply(this, args) }
+    } })
+    await models(p); await atRest(p, '.turn')
+    const turn = async () => {
+      const n = await p.evaluate(() => window.draws)
+      await p.locator('.turn').press('ArrowLeft')
+      await p.waitForFunction(n => window.draws > n, n)
+    }
+    const spinning = () => p.evaluate(async () => {
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+      const first = window.draws
+      for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame)
+      return window.draws > first
+    })
+    await turn()
+    await p.emulateMedia({ reducedMotion: 'reduce' })
+    ok(!await spinning(), 'enabling reduced motion stops the current spin')
+    await turn()
+    ok(!await spinning(), 'another key turns the bowl immediately')
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await turn()
+    ok(await spinning(), 'disabling reduced motion lets the bowl spin again')
+    await end(ok, p, 'motion during a turn')
+  },
   async 'small screens'(ok) {
     const options = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
     const pages = [

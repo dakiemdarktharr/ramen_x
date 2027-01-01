@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Logo, Voice } from './bits.tsx'
 import { count, pack, product } from './shop.ts'
-import { photo, stageRef, standIn, startStage, useReady } from './stage-ref.ts'
+import { photo, reducedMotion, stageRef, standIn, startStage, useReady } from './stage-ref.ts'
 import { parse, useHash, useShop, type Route } from './store.ts'
 import { Home } from './pages/Home.tsx'
 import { Shop } from './pages/Shop.tsx'
@@ -15,7 +15,6 @@ const area = (r: Route) => (r.page === 'product' ? 'shop' : r.page)
 const viewKey = (r: Route) => r.page + (r.page === 'product' ? r.id : '')
 /** Pages that share an object carry it across. Between the others, a curtain of noodles passes. */
 const together = (a: Route, b: Route) => { const g = (r: Route) => (r.page === 'shop' || r.page === 'product' ? 'shop' : r.page === 'cart' || r.page === 'checkout' || r.page === 'order' ? 'cart' : r.page); return g(a) === g(b) }
-const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 /** How far each page of this visit was scrolled. Every entry of the browser history gets a name of its own, so Back returns to the same place and a new visit to the same page starts at the top. */
 const scrolls = new Map<string, number>()
 let entries = 0
@@ -51,7 +50,7 @@ export function App() {
     if (busy.current) return
     busy.current = true; scrolls.set(shownEntry.current, scrollY)
     const swap = () => { at.current = latest.current.hash; shownEntry.current = entry.current; setShown(latest.current.route); setLeaving(false) }
-    const el = curtain.current!, soft = together(shown, latest.current.route)
+    const el = curtain.current!, calm = reducedMotion.matches, soft = together(shown, latest.current.route)
     if (calm || soft) { setLeaving(true); setTimeout(() => { busy.current = false; swap() }, calm ? 0 : 120); return }
     stageRef.current?.hold(); el.hidden = false
     el.animate([{ transform: 'translateY(105%)' }, { transform: 'translateY(0)' }], { duration: 340, easing: 'cubic-bezier(.5,.05,.7,1)', fill: 'forwards' }).finished.then(() => {

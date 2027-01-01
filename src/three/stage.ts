@@ -38,10 +38,17 @@ export class Stage {
   /** Hears when a bowl on the page reaches its next step. */
   onCook: ((key: string, step: number) => void) | null = null
   stepAt(key: string) { return stepOf(this.cookNow.get(key) ?? 0) }
-  readonly calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+  get calm() { return this.motion.matches }
 
-  constructor(private canvas: HTMLCanvasElement) {
+  constructor(private canvas: HTMLCanvasElement, private motion: MediaQueryList) {
     this.st = studio(canvas); this.word = new NoodleWord(paint); this.resize()
+    motion.addEventListener('change', () => {
+      if (this.calm) {
+        for (const f of this.flying) f.done()
+        this.flying.length = 0
+      }
+      this.stirred = true; this.wake()
+    })
     addEventListener('resize', () => { this.resize(); this.wake() }); addEventListener('scroll', () => this.wake(), { passive: true })
     for (const [on, what] of [[document, 'visibilitychange'], [canvas, 'webglcontextrestored']] as const) on.addEventListener(what, () => { this.stirred = true; this.wake() })
     addEventListener('focusin', () => this.wake()); addEventListener('focusout', () => this.wake())
@@ -148,7 +155,7 @@ export class Stage {
 
   // ---- a finished bowl that can be turned ----
   private dish(el: HTMLElement, id: string): Actor {
-    const g = new THREE.Group(), spin = new THREE.Group(); spin.add(fullBowl(findPack(id)!)); g.add(spin)
+    const stage = this, g = new THREE.Group(), spin = new THREE.Group(); spin.add(fullBowl(findPack(id)!)); g.add(spin)
     let yaw = 0, v = 0, grab = false, px = 0; const pop = { x: this.calm ? 1 : 0, v: 0 }, t0 = performance.now() + 160
     const down = (e: PointerEvent) => { if (e.button || !(e.target as Element).closest?.('[data-turn]')) return; grab = true; px = e.clientX; this.wake() }
     const move = (e: PointerEvent) => {
@@ -172,7 +179,9 @@ export class Stage {
       el, obj: g, kind: 'bowl', id,
       gone: () => { removeEventListener('pointerdown', down); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); removeEventListener('keydown', key) },
       frame(dt, now, b) {
-        const a = now > t0 ? spring(pop, 1, dt, 150, 15) : true; if (!grab) { const r = roll(v, dt); yaw += r.by; v = r.v } else v *= 0.8
+        if (stage.calm) { pop.x = 1; pop.v = v = 0 }
+        const a = !stage.calm && (now > t0 ? spring(pop, 1, dt, 150, 15) : true)
+        if (!grab) { const r = roll(v, dt); yaw += r.by; v = r.v } else v *= 0.8
         const s = Math.min(b.w / 2.62, b.h / 2.25) * Math.max(0.001, pop.x); g.position.set(b.x, b.y - s * 0.02, 460); g.scale.setScalar(s); g.rotation.set(0.66, 0, 0); spin.rotation.y = yaw + (1 - pop.x) * 1.4
         return a || Math.abs(v) > 0.0004
       },
