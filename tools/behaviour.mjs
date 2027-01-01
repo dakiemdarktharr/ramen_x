@@ -498,6 +498,11 @@ const parts = {
       return spot.evaluate(async el => {
         const img = [...el.querySelectorAll('img')].find(i => i.offsetWidth && i.offsetHeight)
         if (!img) return ''
+        // Firefox can reject decode() before a lazy image has a current request.
+        if (!img.complete) await new Promise((resolve, reject) => {
+          img.addEventListener('load', resolve, { once: true })
+          img.addEventListener('error', () => reject(new Error('The still picture failed to load')), { once: true })
+        })
         await img.decode()
         return img.naturalWidth ? img.currentSrc : ''
       })
@@ -601,6 +606,7 @@ const parts = {
   },
   async 'reducing motion during a turn'(ok) {
     const p = await open('#/shop/burnt-garlic', { reducedMotion: 'no-preference', init: () => {
+      window.preference = matchMedia('(prefers-reduced-motion: reduce)')
       const gl = WebGL2RenderingContext.prototype, draw = gl.drawElements
       window.draws = 0
       gl.drawElements = function (...args) { window.draws++; return draw.apply(this, args) }
@@ -623,6 +629,8 @@ const parts = {
     await turn()
     ok(!await spinning(), 'another key turns the bowl immediately')
     await p.emulateMedia({ reducedMotion: 'no-preference' })
+    // Existing queries update after emulateMedia resolves in WebKit.
+    await p.waitForFunction(() => !window.preference.matches)
     await turn()
     ok(await spinning(), 'disabling reduced motion lets the bowl spin again')
     await end(ok, p, 'motion during a turn')
