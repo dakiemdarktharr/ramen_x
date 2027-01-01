@@ -1,7 +1,7 @@
 // node tools/behaviour.mjs [url] [part of a scenario name]...  uses the shop the way people do and counts what was checked
 // LANES sets how many scenarios run at once. Exit code: 0 passed, 1 not passed, 2 nothing was run because the address or a name is wrong.
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { choose, EXIT, run, summarise } from './gate.mjs'
+import { choose, entryBytes, EXIT, run, summarise } from './gate.mjs'
 import { launch } from './shot.mjs'
 const [base = 'http://localhost:5195/', ...selectors] = process.argv.slice(2), browser = new AsyncLocalStorage()
 const open = async (hash = '', o = {}, seed) => {
@@ -97,12 +97,39 @@ const parts = {
     const p = await open(), done = () => p.locator('.story li.done').count(), go = async h => { await p.evaluate(h => { location.hash = h }, h); await settle(p) }; await models(p); await p.waitForTimeout(500); await go('#/about'); await go('#/'); ok(await done() === 0, 'nothing is ticked off before it was scrolled to', await done())
     await p.evaluate(() => { const r = document.querySelector('.story').getBoundingClientRect(); scrollTo(0, r.bottom + scrollY - innerHeight) }); await p.waitForTimeout(400); ok(await done() < 4, 'the bowl is still being made'); await go('#/about'); await go('#/'); await p.evaluate(() => { scrollTo(0, document.querySelector('.story').getBoundingClientRect().top + scrollY + 200) })
     await p.waitForFunction(() => document.querySelectorAll('.story li.done').length === 4, null, { timeout: 45000 }).catch(() => {}); ok(await done() === 4, 'and is finished on the next visit', await done()); await end(ok, p, 'steps')
+    const q = await open('#/', { query: '?flat', reducedMotion: 'reduce' })
+    const steps = () => q.locator('.story li.done').count()
+    ok(await steps() === 0, 'a fresh still story starts at zero')
+    await q.evaluate(() => scrollTo(0, document.querySelector('.story').getBoundingClientRect().bottom + scrollY - innerHeight))
+    await q.waitForFunction(() => document.querySelectorAll('.story li.done').length === 4)
+    await q.evaluate(() => scrollTo(0, 0))
+    await q.click('nav.pill a[href="#/about"]'); await q.waitForSelector('.about')
+    await q.click('.pill.home'); await q.waitForSelector('.story')
+    ok(await steps() === 4, 'the still story also keeps its steps on the next visit', await steps())
+    await end(ok, q, 'still steps')
   },
   async 'a small first download'(ok) {
-    const c = await browser.getStore().newContext(), p = await c.newPage(), got = []; p.bad = []; p.on('console', m => /error|warning/.test(m.type()) && p.bad.push(m.text().slice(0, 200))); p.on('response', r => got.push(r)); let let3D
-    // Everything but the page itself, and what its HTML names, has to wait. The loading screen may not need any of it.
-    const wait = new Promise(r => { let3D = r }); let named = []; await c.route(/\/assets\/|\/chunks?\//, async r => { if (!named.length) named = [...(await (await p.request.get(base)).text()).matchAll(/(?:src|href)="\.\/(assets\/[^"]+)"/g)].map(m => m[1]); if (!named.some(n => r.request().url().endsWith(n))) await wait; await r.continue() })
-    await p.goto(base, { waitUntil: 'commit' }); await p.waitForSelector('.loader', { state: 'attached', timeout: 15000 }); const sizes = await Promise.all(got.filter(r => named.some(n => r.url().endsWith(n))).map(async r => (await r.body()).length)), kb = Math.round(sizes.reduce((a, b) => a + b, 0) / 1024); ok(kb < 400, 'the loading screen needs less than 400 KB of code', `${kb} KB`)
+    const c = await browser.getStore().newContext(), p = await c.newPage(), got = []
+    p.bad = []; p.on('console', m => /error|warning/.test(m.type()) && p.bad.push(m.text().slice(0, 200))); p.on('response', r => got.push(r))
+    const page = await p.request.get(base)
+    const paths = await p.evaluate(html => {
+      const template = document.createElement('template')
+      template.innerHTML = html
+      return [...template.content.querySelectorAll('script[src], link[rel="stylesheet"][href], link[rel="modulepreload"][href]')].map(e => e.getAttribute('src') ?? e.getAttribute('href'))
+    }, await page.text())
+    const named = new Set(paths.map(path => new URL(path, page.url()).href))
+    // Hold back pictures and the 3D chunk. Vite's ?import modules only provide the picture URLs.
+    let let3D
+    const wait = new Promise(r => { let3D = r })
+    await c.route(/\/assets\/|\/chunks?\/|\/src\/three\/stage\.ts/, async r => {
+      const req = r.request()
+      if (!named.has(req.url()) && !(req.resourceType() === 'script' && new URL(req.url()).searchParams.has('import'))) await wait
+      await r.continue()
+    })
+    await p.goto(base, { waitUntil: 'commit' })
+    await p.waitForSelector('.loader', { state: 'attached', timeout: 15000 })
+    const bytes = await entryBytes(named, got), kb = Math.round(bytes / 1024)
+    ok(kb < 400, 'the loading screen needs less than 400 KB of code', `${kb} KB`)
     let3D(); await models(p); ok(true, 'and the models follow'); await end(ok, p, 'first download')
   },
   async 'slow start and lost graphics'(ok) {
@@ -347,9 +374,78 @@ const parts = {
     }
     await end(ok, q, 'static products')
   },
+  async 'email separators and order titles'(ok) {
+    const p = await open('#/order', { query: '?flat' })
+    ok(await h1(p) === 'No order yet' && await p.title() === 'No order yet | Hup', 'empty order title agrees with the page', await p.title())
+    await end(ok, p, 'empty order')
+    for (const email of ['sam,other@example.com', 'sam:other@example.com']) {
+      const q = await open('#/checkout', { query: '?flat' }, { 'hup:cart:1': '{"bowl":1}' })
+      await q.click('.notice .quiet'); await q.fill('[name=email]', email); await q.click('.checkout .loud'); await settle(q)
+      ok(await q.locator('#e-email').isVisible() && await cartN(q) === '1' && await q.evaluate(() => location.hash === '#/checkout' && document.activeElement.name === 'email' && !localStorage['hup:order:1']), 'invalid separator keeps the cart and focuses the error', email)
+      if (await q.locator('.checkout').count()) {
+        await q.fill('[name=email]', "o'neil+demo@shop-2.example.co.uk"); await q.click('.checkout .loud'); await settle(q)
+      }
+      ok(await h1(q) === 'Order placed' && await q.title() === 'Order placed | Hup', 'a placed order has the confirmation title')
+      await end(ok, q, 'order title')
+    }
+  },
+  async 'quiet noodle letters'(ok) {
+    const p = await open('#/', { reducedMotion: 'reduce', hasTouch: true, init: () => {
+      const gl = WebGL2RenderingContext.prototype, draw = gl.drawElements
+      window.draws = 0
+      gl.drawElements = function (...args) { window.draws++; return draw.apply(this, args) }
+    } })
+    await models(p); await p.waitForSelector('.loader', { state: 'detached' })
+    const draws = () => p.evaluate(async () => {
+      for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame)
+      return window.draws
+    })
+    await p.mouse.move(20, 300); const start = await draws()
+    await p.mouse.move(300, 300, { steps: 5 })
+    const pass = await draws()
+    ok(start > 0 && await p.locator('.word.near').count() === 1 && pass === start, 'passing over the letters does not shake them', pass - start)
+    await p.touchscreen.tap(300, 300)
+    const tap = await draws()
+    ok(tap === pass, 'a touch does not set off a bounce', tap - pass)
+    await p.mouse.down(); await p.mouse.move(160, 220, { steps: 4 })
+    ok(await p.evaluate(() => document.documentElement.classList.contains('pulling')) && await draws() > tap, 'deliberate pulling still works')
+    await p.mouse.up()
+    const up = await draws()
+    ok(await draws() === up, 'letting go ends the movement immediately')
+    await end(ok, p, 'quiet letters')
+  },
   async 'small screens'(ok) {
-    const p = await open('#/', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); for (const w of [320, 360, 390, 600, 768, 1024, 1280]) for (const h of ['#/', '#/shop', '#/shop/lemongrass-beef', '#/shop/bowl', '#/cook', '#/cart', '#/checkout', '#/about', '#/nothing']) { await p.setViewportSize({ width: w, height: 800 }); await p.evaluate(h => { location.hash = h }, h); await p.waitForTimeout(60); await p.waitForFunction(() => document.querySelector('.curtain').hidden); // `innerWidth` is no measure here: a phone makes it as wide as whatever sticks out.
-      const o = await p.evaluate(w => { const r = [...document.querySelectorAll('main a, main button, main h1, main h2, header a')].filter(e => { const b = e.getBoundingClientRect(); return b.width && (b.right > w + 1 || b.left < -1) }).map(e => e.textContent.slice(0, 20)); return [document.documentElement.scrollWidth - w, r.join()] }, w); ok(o[0] <= 0 && !o[1], `fits ${w} ${h}`, o) } await end(ok, p, 'small')
+    const options = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
+    const pages = [
+      ['#/', '.on-home .hero'], ['#/shop', '.on-shop .wall'],
+      ['#/shop/lemongrass-beef', '.on-product .main[data-id="lemongrass-beef"]'], ['#/shop/bowl', '.on-product .main[data-id="bowl"]'],
+      ['#/cook', '.on-cook .cookpage'], ['#/cart', '.on-cart .lines'], ['#/checkout', '.on-checkout .checkout form'],
+      ['#/about', '.on-about .about'], ['#/nothing', '.on-lost .lost'],
+    ]
+    const check = async (p, routes) => {
+      for (const w of [320, 360, 390, 600, 768, 1024, 1280]) for (const [h, selector] of routes) {
+        await p.setViewportSize({ width: w, height: 800 })
+        await p.evaluate(h => { location.hash = h }, h)
+        await p.waitForFunction(({ h, selector }) => location.hash === h && document.querySelector('.curtain').hidden &&
+          !document.querySelector('main.leaving') && !!document.querySelector(selector), { h, selector })
+        // A phone can make innerWidth as wide as whatever sticks out.
+        const result = await p.evaluate(({ w, h, selector }) => {
+          if (location.hash !== h || !document.querySelector(selector) || document.querySelector('main.leaving')) return 'wrong page: ' + document.querySelector('main').className
+          const outside = [...document.querySelectorAll('main a, main button, main h1, main h2, header a, main input, main select')].filter(e => {
+            const b = e.getBoundingClientRect()
+            return b.width && (b.right > w + 1 || b.left < -1)
+          })
+          if (outside.length) return outside.map(e => e.name || e.textContent.slice(0, 20) || e.getAttribute('aria-label') || e.tagName).join(', ')
+          return document.documentElement.scrollWidth > w ? 'page too wide' : ''
+        }, { w, h, selector })
+        ok(!result, `fits ${w} ${h}`, result)
+      }
+      await end(ok, p, 'small')
+    }
+    await check(await open('#/', options, { 'hup:cart:1': '{"bowl":1}' }), pages)
+    await check(await open('#/cart', { ...options, query: '?flat' }), [
+      ['#/cart', '.on-cart .cart .act'], ['#/checkout', '.on-checkout .cart:not(.checkout) .loud'],
+    ])
   },
 }
 const names = Object.keys(parts), { chosen, error } = choose(names, selectors), wrong = !/^(https?|file):/.test(base) || !URL.canParse(base) ? `${JSON.stringify(base)} is not an address. The address comes first, then the scenario names.` : error

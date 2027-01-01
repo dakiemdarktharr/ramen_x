@@ -1,4 +1,17 @@
 // The pass and fail rules of the browser walk, kept away from the browser so they can be tested without one.
+/** Count every named script and stylesheet once. Missing responses are not zero-byte downloads. */
+export async function entryBytes(named, responses) {
+  const files = new Map(responses.map(r => [r.url(), r]))
+  let total = 0
+  for (const url of named) {
+    const file = files.get(url)
+    if (!file?.ok()) throw new Error('An entry file did not load')
+    total += (await file.body()).length
+  }
+  if (!total) throw new Error('No entry code was measured')
+  return total
+}
+
 export const EXIT = { pass: 0, failed: 1, selection: 2 }
 
 /** Picks scenarios. A selector finds every scenario whose name contains it, and each selector has to find something. */

@@ -95,9 +95,14 @@ export const SAMPLE: Address = { name: 'Sam Rivera', email: 'sam@example.com', s
 export function checkAddress(a: Address) {
   const e: Partial<Record<keyof Address, string>> = {}
   if (a.name.trim().length < 2) e.name = 'Enter the name for the parcel'
-  const email = a.email.trim(), domain = email.split('@')[1]
+  const email = a.email.trim(), at = email.lastIndexOf('@'), local = email.slice(0, at), domain = email.slice(at + 1)
+  // In an unquoted name dots separate nonempty parts. Quoted names can contain separators and escapes.
+  const atom = /^[^\s\x00-\x1f\x7f()<>@,;:\\"\[\]]+$/u
+  const quoted = /^"(?:[^"\\\x00-\x1f\x7f]|\\[^\x00-\x1f\x7f])+"$/u
+  const validName = quoted.test(local) || local.split('.').every(part => atom.test(part))
   const label = /^[\p{L}\p{N}](?:[\p{L}\p{N}\p{M}-]*[\p{L}\p{N}\p{M}])?$/u
-  if (!/^[^\s@]+@(?:[^\s@.]+\.)+[^\s@.]{2,}$/.test(email) || !domain.split('.').every(part => label.test(part))) e.email = 'Enter an email like name@example.com'
+  const parts = domain.split('.')
+  if (at < 1 || !validName || parts.length < 2 || parts.at(-1)!.length < 2 || !parts.every(part => label.test(part))) e.email = 'Enter an email like name@example.com'
   if (a.street.trim().length < 4) e.street = 'Enter a street and number'
   if (!a.city.trim()) e.city = 'Enter a town or city'
   if (!/^[A-Za-z0-9][A-Za-z0-9 -]{1,9}$/.test(a.postcode.trim())) e.postcode = 'Enter a postcode, such as BS1 4DJ'

@@ -27,6 +27,16 @@ test('filling the box always ends on a full dozen', () => {
   assert.deepEqual(Object.values(fillBox({})), [2, 2, 2, 2, 2, 2])
   for (let n = 1; n <= 24; n++) assert.equal(packCount(fillBox({ 'burnt-garlic': n })) % BOX, 0)
 })
+test('checkout rejects unquoted separators, empty dot segments and control characters before @', () => {
+  for (const local of ['sam,other', 'sam:other', 'a@b', 'a b', 'sam;other', 'a(b)', 'a<b>', 'a[b]', 'a"b', 'a\\b', 'a\u0000b', '.start', 'end.', 'a..b']) {
+    assert.ok(checkAddress({ ...SAMPLE, email: local + '@example.com' }).email, local)
+  }
+})
+test('email aliases, punctuation, quoted separators and international names still work', () => {
+  for (const email of ["o'neil+promo@shop-2.example.co.uk", 'sam.dev_test@example.com', 'a!#$%&\'*+-/=?^_`{|}~@example.com', '"sam,other"@example.com', '"sam:other"@example.com', 'mì@vídụ.vn', '"sam@other"@example.com']) {
+    assert.equal(checkAddress({ ...SAMPLE, email }).email, undefined, email)
+  }
+})
 test('email domains cannot include URL paths or ports', () => {
   for (const email of ['sam@demo.test/path', 'sam@example.com:8080']) assert.ok(checkAddress({ ...SAMPLE, email }).email)
   assert.equal(checkAddress({ ...SAMPLE, email: 'sam+demo@shop-2.example.co.uk' }).email, undefined)

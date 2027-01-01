@@ -1,9 +1,21 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { choose, run, summarise } from './gate.mjs'
+import { choose, entryBytes, run, summarise } from './gate.mjs'
 import { newest } from './shot.mjs'
 const NAMES = ['mouse', 'keyboard and history', 'keyboard checkout'], good = async ok => { ok(true, 'one'); ok(1, 'two') }
 const go = async (scenarios, o = {}) => { const lines = [], records = await run(scenarios, o.chosen ?? Object.keys(scenarios), { log: (...a) => lines.push(a.join(' ')), ...o }); return { ...summarise(records, Object.keys(scenarios).length), log: lines.join('\n') } }
+
+test('initial download counts source and built entries and refuses missing measurements', async () => {
+  const base = 'http://localhost:5195/'
+  const file = (url, size) => ({ url: () => url, ok: () => true, body: async () => Buffer.alloc(size) })
+  for (const path of ['/src/main.tsx', './assets/index.js']) {
+    const url = new URL(path, base).href, css = base + 'assets/style.css'
+    assert.equal(await entryBytes(new Set([url, css]), [file(url, 500 * 1024), file(css, 64), file(base + 'stage.js', 42)]), 500 * 1024 + 64)
+    await assert.rejects(entryBytes(new Set([url, css]), [file(css, 64)]), /did not load/)
+    await assert.rejects(entryBytes(new Set([url]), [file(url, 0)]), /No entry code/)
+  }
+  await assert.rejects(entryBytes(new Set(), []), /No entry code/)
+})
 
 test('choosing: nothing means all, and part of a name finds every match once, in order', () => {
   assert.deepEqual(choose(NAMES, []), { chosen: NAMES, error: '' }); assert.deepEqual(choose(NAMES, ['keyboard']).chosen, NAMES.slice(1)); assert.deepEqual(choose(NAMES, ['checkout', 'mouse', 'keyboard']).chosen, NAMES)

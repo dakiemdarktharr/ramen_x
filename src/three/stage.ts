@@ -100,13 +100,13 @@ export class Stage {
     const serve = (id: string) => { spot.clear(); spot.add(dish(id)); w.setCut(findPack(id)!.cut); shown = id }
     serve(shown)
     const inWord = (x: number, y: number) => { const p = this.world(x, y); return [(p.x - cx) / unit, (p.y - cy) / unit] as const }
-    const down = (e: PointerEvent) => { if (e.button || (e.target as Element).closest('a,button,input')) return; const [x, y] = inWord(e.clientX, e.clientY + scrollY); if (e.pointerType === 'touch') { if (w.near(x, y).d < 0.6) { w.brush(x, y, 6, 5); this.wake() } return } if (w.hold(x, y)) { e.preventDefault(); document.documentElement.classList.add('pulling'); this.wake() } }
-    const up = () => { w.drop(); document.documentElement.classList.remove('pulling'); this.wake() }
+    const down = (e: PointerEvent) => { if (e.button || (e.target as Element).closest('a,button,input')) return; const [x, y] = inWord(e.clientX, e.clientY + scrollY); if (e.pointerType === 'touch') { if (!stage.calm && w.near(x, y).d < 0.6) { w.brush(x, y, 6, 5); this.wake() } return } if (w.hold(x, y)) { e.preventDefault(); document.documentElement.classList.add('pulling'); this.wake() } }
+    const up = () => { if (stage.calm && w.held) w.still(); else w.drop(); document.documentElement.classList.remove('pulling'); this.wake() }
     addEventListener('pointerdown', down); addEventListener('pointerup', up); addEventListener('pointercancel', up); addEventListener('blur', up)
     w.still()
     return {
       el, obj: g, kind: 'hero', id: '',
-      point: (x, y, vx, vy) => { const [a, b] = inWord(x, y); if (w.held) w.drag(a, b); else { if (Math.abs(vx) + Math.abs(vy) > 0 && a > -1 && a < 6 && b > -1.4 && b < 2.4) w.brush(a, b, vx / unit, -vy / unit); const near = w.near(a, b).d < 0.3; this.actors.get('hero')?.el.classList.toggle('near', near) } },
+      point: (x, y, vx, vy) => { const [a, b] = inWord(x, y); if (w.held) w.drag(a, b); else { if (!stage.calm && Math.abs(vx) + Math.abs(vy) > 0 && a > -1 && a < 6 && b > -1.4 && b < 2.4) w.brush(a, b, vx / unit, -vy / unit); const near = w.near(a, b).d < 0.3; this.actors.get('hero')?.el.classList.toggle('near', near) } },
       gone: () => { removeEventListener('pointerdown', down); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); removeEventListener('blur', up); up() },
       frame(this: Actor, dt, now, b) {
         const want = this.el.dataset.id!, tall = 4.55

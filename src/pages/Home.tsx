@@ -39,9 +39,12 @@ export function Home() {
   )
 }
 
+// Without a stage, remember the completed steps for this visit in memory.
+let stillStep = 0
+
 /** Scrolling only moves the cooking forward. Scrolling back never un-cooks it. */
 function Story({ id }: { id: string }) {
-  const ref = useRef<HTMLElement>(null), ready = useReady(), [step, setStep] = useState(() => stageRef.current?.stepAt('story') ?? 0)
+  const ref = useRef<HTMLElement>(null), ready = useReady(), [step, setStep] = useState(() => Math.max(stillStep, stageRef.current?.stepAt('story') ?? 0))
   useEffect(() => {
     const st = stageRef.current, forward = (i: number) => setStep(s => Math.max(s, i))
     let far = Math.max(step, st?.cookTo.get('story') ?? 0)
@@ -50,7 +53,7 @@ function Story({ id }: { id: string }) {
     const look = () => {
       if (!ref.current) return
       const r = ref.current.getBoundingClientRect(), p = (innerHeight * 0.45 - r.top) / (r.height - innerHeight * 0.55), n = Math.max(0, Math.min(4, Math.ceil(p * 4)))
-      if (n > far) { far = n; if (st) { st.cookTo.set('story', n); st.wake() } else forward(n) }
+      if (n > far) { far = n; if (st) { st.cookTo.set('story', n); st.wake() } else { stillStep = n; forward(n) } }
     }
     look(); addEventListener('scroll', look, { passive: true }); return () => { removeEventListener('scroll', look); if (st) st.onCook = null }
   }, [ready])

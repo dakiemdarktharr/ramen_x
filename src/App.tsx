@@ -71,7 +71,7 @@ export function App() {
   }, [key, shopHash])
   useLayoutEffect(() => { stageRef.current?.sync() })
   useEffect(() => { if (up) stageRef.current?.begin() }, [ready]) // the models came after the loading screen had gone
-  const title = view.page === 'home' ? 'Hup, instant ramen in three minutes' : `${view.page === 'product' ? product(view.id)!.name : view.page === 'cook' ? 'Cook' : view.page === 'order' ? 'Order placed' : view.page === 'lost' ? 'Page not found' : view.page[0].toUpperCase() + view.page.slice(1)} | Hup`
+  const title = view.page === 'home' ? 'Hup, instant ramen in three minutes' : `${view.page === 'product' ? product(view.id)!.name : view.page === 'cook' ? 'Cook' : view.page === 'order' ? (s.order ? 'Order placed' : 'No order yet') : view.page === 'lost' ? 'Page not found' : view.page[0].toUpperCase() + view.page.slice(1)} | Hup`
   useEffect(() => { document.title = title }, [title])
   const n = count(s.cart)
 
