@@ -278,6 +278,75 @@ const parts = {
       await end(ok, p, 'late cook')
     }
   },
+  async 'last choice while leaving'(ok) {
+    const p = await open('#/cook/burnt-garlic', { query: '?flat' })
+    await p.click('.flavours a[href$=crab-tomato]'); await p.waitForSelector('.flavours a[href$=crab-tomato][aria-current]')
+    await p.click('.pill.home'); await settle(p)
+    ok(/Crab/.test(await text(p, '.pick .name')), 'Home remembers the last Cook flavour', await text(p, '.pick .name'))
+    await p.click('nav.pill a[href="#/cook"]'); await settle(p)
+    ok(await p.locator('.flavours a[href$=crab-tomato][aria-current]').count() === 1, 'Cook reopens on that flavour')
+    await end(ok, p, 'flavour')
+
+    const q = await open('#/shop?show=vegan', { query: '?flat', viewport: { width: 360, height: 600 } })
+    await q.click('.filters a[href="#/shop"]'); await q.waitForSelector('.wall.of-8'); await q.waitForTimeout(500)
+    const y = await q.evaluate(() => {
+      window.changed = false
+      new MutationObserver(() => { window.changed = true }).observe(document.querySelector('.wall'), { attributes: true, attributeFilter: ['class'] })
+      scrollTo(0, 1200); return scrollY
+    })
+    await q.click('nav.pill a[href="#/about"]'); await settle(q)
+    ok(await q.evaluate(() => !window.changed), 'the list does not switch back to Vegan under the curtain')
+    await q.goBack(); await settle(q)
+    ok(await q.locator('.wall.of-8').count() === 1 && Math.abs(await q.evaluate(() => scrollY) - y) < 2, 'Back restores Everything at its old position', [y, await q.evaluate(() => scrollY)])
+    await end(ok, q, 'leaving Shop')
+  },
+  async 'email domain in checkout'(ok) {
+    for (const email of ['sam@demo.test/path', 'sam@example.com:8080']) {
+      const p = await open('#/checkout', { query: '?flat' }, { 'hup:cart:1': '{"bowl":1}' })
+      await p.click('.notice .quiet'); await p.fill('[name=email]', email); await p.click('.checkout .loud'); await settle(p)
+      ok(await p.locator('#e-email').isVisible() && await cartN(p) === '1' && await p.evaluate(() => document.activeElement.name === 'email' && !localStorage['hup:order:1']), 'a path or port is not part of an email domain', email)
+      await end(ok, p, 'email domain')
+    }
+  },
+  async 'static products with reduced motion'(ok) {
+    const options = { reducedMotion: 'reduce', init: () => {
+      const gl = WebGL2RenderingContext.prototype, draw = gl.drawElements
+      window.draws = 0
+      gl.drawElements = function (...args) { window.draws++; return draw.apply(this, args) }
+      window.framesDrawn = async n => {
+        for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame)
+        return window.draws
+      }
+    } }
+    const p = await open('#/cart', options, { 'hup:cart:1': '{"burnt-garlic":1,"crab-tomato":1}' })
+    await models(p)
+    const box = '.box .spot', before = await atRest(p, box)
+    const [start, first, later] = await p.evaluate(async () => {
+      const start = window.draws
+      document.querySelector('.lines .remove').click()
+      return [start, await window.framesDrawn(2), await window.framesDrawn(6)]
+    })
+    ok(first > start && later === first, 'the remaining packet takes its new slot without sliding', [start, first, later])
+    const after = await atRest(p, box)
+    ok(apart(before, after) > 0.5 && await cartN(p) === '1', 'removing a packet updates the picture', apart(before, after))
+    await p.reload(); await models(p); await p.waitForSelector('.loader', { state: 'detached' })
+    const fresh = await atRest(p, box)
+    ok(apart(after, fresh) < 1, 'the remaining packet is in the same slot as on reload', apart(after, fresh))
+    await end(ok, p, 'static box')
+
+    const q = await open('#/shop', { ...options, viewport: { width: 1280, height: 1200 } })
+    await models(q)
+    for (const id of ['burnt-garlic', 'bowl']) {
+      const card = q.locator(`[data-cell="${id}"]`)
+      await q.mouse.move(2, 2); await atRest(q, '.wall')
+      await q.waitForFunction(async () => window.draws === await window.framesDrawn(3))
+      const n = await q.evaluate(() => window.draws)
+      await card.hover()
+      const draws = await q.evaluate(() => window.framesDrawn(6))
+      ok(await card.evaluate(el => el.matches(':hover')) && draws === n && n > 0, `hovering over ${id} needs no draws`, draws - n)
+    }
+    await end(ok, q, 'static products')
+  },
   async 'small screens'(ok) {
     const p = await open('#/', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); for (const w of [320, 360, 390, 600, 768, 1024, 1280]) for (const h of ['#/', '#/shop', '#/shop/lemongrass-beef', '#/shop/bowl', '#/cook', '#/cart', '#/checkout', '#/about', '#/nothing']) { await p.setViewportSize({ width: w, height: 800 }); await p.evaluate(h => { location.hash = h }, h); await p.waitForTimeout(60); await p.waitForFunction(() => document.querySelector('.curtain').hidden); // `innerWidth` is no measure here: a phone makes it as wide as whatever sticks out.
       const o = await p.evaluate(w => { const r = [...document.querySelectorAll('main a, main button, main h1, main h2, header a')].filter(e => { const b = e.getBoundingClientRect(); return b.width && (b.right > w + 1 || b.left < -1) }).map(e => e.textContent.slice(0, 20)); return [document.documentElement.scrollWidth - w, r.join()] }, w); ok(o[0] <= 0 && !o[1], `fits ${w} ${h}`, o) } await end(ok, p, 'small')

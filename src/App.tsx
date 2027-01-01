@@ -43,7 +43,11 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    if (same) { at.current = hash; shownEntry.current = entry.current; return }
+    if (same) {
+      // Leaving a page must keep its latest flavour or filter until the next page is shown.
+      if (hash !== at.current) setShown(route)
+      at.current = hash; shownEntry.current = entry.current; return
+    }
     if (busy.current) return
     busy.current = true; scrolls.set(shownEntry.current, scrollY)
     const swap = () => { at.current = latest.current.hash; shownEntry.current = entry.current; setShown(latest.current.route); setLeaving(false) }

@@ -95,7 +95,9 @@ export const SAMPLE: Address = { name: 'Sam Rivera', email: 'sam@example.com', s
 export function checkAddress(a: Address) {
   const e: Partial<Record<keyof Address, string>> = {}
   if (a.name.trim().length < 2) e.name = 'Enter the name for the parcel'
-  if (!/^[^\s@]+@(?:[^\s@.]+\.)+[^\s@.]{2,}$/.test(a.email.trim())) e.email = 'Enter an email like name@example.com'
+  const email = a.email.trim(), domain = email.split('@')[1]
+  const label = /^[\p{L}\p{N}](?:[\p{L}\p{N}\p{M}-]*[\p{L}\p{N}\p{M}])?$/u
+  if (!/^[^\s@]+@(?:[^\s@.]+\.)+[^\s@.]{2,}$/.test(email) || !domain.split('.').every(part => label.test(part))) e.email = 'Enter an email like name@example.com'
   if (a.street.trim().length < 4) e.street = 'Enter a street and number'
   if (!a.city.trim()) e.city = 'Enter a town or city'
   if (!/^[A-Za-z0-9][A-Za-z0-9 -]{1,9}$/.test(a.postcode.trim())) e.postcode = 'Enter a postcode, such as BS1 4DJ'

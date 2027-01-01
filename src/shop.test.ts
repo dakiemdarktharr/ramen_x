@@ -27,6 +27,10 @@ test('filling the box always ends on a full dozen', () => {
   assert.deepEqual(Object.values(fillBox({})), [2, 2, 2, 2, 2, 2])
   for (let n = 1; n <= 24; n++) assert.equal(packCount(fillBox({ 'burnt-garlic': n })) % BOX, 0)
 })
+test('email domains cannot include URL paths or ports', () => {
+  for (const email of ['sam@demo.test/path', 'sam@example.com:8080']) assert.ok(checkAddress({ ...SAMPLE, email }).email)
+  assert.equal(checkAddress({ ...SAMPLE, email: 'sam+demo@shop-2.example.co.uk' }).email, undefined)
+})
 test('the address check names each problem', () => {
   assert.deepEqual(checkAddress(SAMPLE), {}); assert.equal(Object.keys(checkAddress({ name: '', email: 'a@b', street: '', city: ' ', postcode: '<b>', country: 'Mars' })).length, 6)
   for (const c of ['10115', 'SW1A 1AA', '100-0001', '700000', 'K1A 0B1']) assert.equal(checkAddress({ ...SAMPLE, postcode: c }).postcode, undefined); assert.ok(COUNTRIES.includes('Vietnam'))

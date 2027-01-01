@@ -138,7 +138,7 @@ export class Stage {
         let p = to, busy = false
         if (from) { const k = clamp((now - t0) / 560, 0, 1), q = inOut(k); p = { x: lerp(from.x, to.x, q), y: lerp(from.y, to.y, q) + Math.sin(k * Math.PI) * 46, z: 40 + Math.sin(k * Math.PI) * 220, s: lerp(from.s, to.s, q), rx: to.rx, ry: lerp(from.ry, to.ry - Math.PI * 2, q), rz: Math.sin(k * Math.PI) * 0.12 }; busy = k < 1; if (!busy) from = null }
         cur = { ...p, ry: to.ry }
-        const over = this.el.closest('[data-over]') ?? this.el, inside = over.matches(':hover'), r = over.getBoundingClientRect(), mx = clamp((stage.mouse.x - r.left - r.width / 2) / (r.width / 2), -1, 1), my = clamp((stage.mouse.y - scrollY - r.top - r.height / 2) / (r.height / 2), -1, 1)
+        const over = this.el.closest('[data-over]') ?? this.el, inside = !stage.calm && over.matches(':hover'), r = over.getBoundingClientRect(), mx = clamp((stage.mouse.x - r.left - r.width / 2) / (r.width / 2), -1, 1), my = clamp((stage.mouse.y - scrollY - r.top - r.height / 2) / (r.height / 2), -1, 1)
         const a = spring(hot, inside ? 1 : 0, dt), c = spring(tx, inside ? mx : 0, dt, 120, 15), d = spring(ty, inside ? my : 0, dt, 120, 15), q = stage.calm ? 0 : 1
         g.position.set(p.x, p.y + hot.x * s * 0.05 * q, p.z + hot.x * 60 * q); g.scale.setScalar(p.s * (1 + hot.x * 0.035 * q)); g.rotation.set(p.rx + ty.x * 0.16 * q, p.ry + tx.x * 0.42 * q + hot.x * -lean * 0.6 * q, p.rz - tx.x * 0.05 * q)
         return busy || a || c || d
@@ -194,7 +194,7 @@ export class Stage {
         left.forEach((id, i) => { const m = stage.packMesh(id); c.group.add(m); keep.push({ id, m, y: { x: stage.calm ? 0 : 2.2 + (first ? i * 0.35 : 0), v: 0 } }) })
         have = keep; first = false
         let busy = false
-        have.forEach((h, i) => { const s = slot(i), k = spring(h.y, 0, dt, 120, 14); busy ||= k; const down = closing ? smoothstep(t, 0.2, 0.8) : 0; if (h.m.position.x === 0 && h.m.position.z === 0) h.m.position.set(s.x, 0, s.z); const a = Math.min(1, dt * 12); h.m.position.x = lerp(h.m.position.x, s.x, a); h.m.position.z = lerp(h.m.position.z, s.z, a); busy ||= Math.abs(h.m.position.x - s.x) + Math.abs(h.m.position.z - s.z) > 0.004; h.m.position.y = 0.06 + Math.max(h.y.x, -0.02) + 0.36 * (1 - down); h.m.scale.set(1, 1 - down * 0.02, 1); h.m.rotation.x = -0.07 * (1 - down) })
+        have.forEach((h, i) => { const s = slot(i), k = spring(h.y, 0, dt, 120, 14); busy ||= k; const down = closing ? smoothstep(t, 0.2, 0.8) : 0; if (h.m.position.x === 0 && h.m.position.z === 0) h.m.position.set(s.x, 0, s.z); const a = stage.calm ? 1 : Math.min(1, dt * 12); h.m.position.x = lerp(h.m.position.x, s.x, a); h.m.position.z = lerp(h.m.position.z, s.z, a); busy ||= Math.abs(h.m.position.x - s.x) + Math.abs(h.m.position.z - s.z) > 0.004; h.m.position.y = 0.06 + Math.max(h.y.x, -0.02) + 0.36 * (1 - down); h.m.scale.set(1, 1 - down * 0.02, 1); h.m.rotation.x = -0.07 * (1 - down) })
         if (!closing) t = shut = 0 // the same box goes on to the next page, where it is open again
         else if (stage.calm) t = shut = 1
         else { t += dt; shut = clamp((t - 0.7) / 1.5, 0, 1); if (shut >= 1 && t - dt < 2.2) lift.v = 7; busy ||= t < 2.4 }
@@ -217,7 +217,7 @@ export class Stage {
   }
   private ware(el: HTMLElement, id: string): Actor {
     const g = new THREE.Group(), m = id === 'bowl' ? emptyBowl() : solid(once('sticks', chopsticks), gloss), h = { x: 0, v: 0 }, stage = this; g.add(m)
-    return { el, obj: g, kind: 'ware', id, frame(this: Actor, dt, _n, b) { const on = (this.el.closest('[data-over]') ?? this.el).matches(':hover'), a = spring(h, on ? 1 : 0, dt, 110, 13), q = stage.calm ? 0 : h.x, s = id === 'bowl' ? Math.min(b.w / 2.75, b.h / 1.95) : Math.min(b.w / 2.7, b.h / 1.8); g.position.set(b.x, b.y + q * s * 0.06 + (id === 'bowl' ? s * 0.2 : 0), 60); g.scale.setScalar(s); if (id === 'bowl') g.rotation.set(0.42 + q * 0.3, q * 1.1, -0.05); else g.rotation.set(0.7, 0.35 - q * 0.3, 0.55 + q * 0.12); return a } }
+    return { el, obj: g, kind: 'ware', id, frame(this: Actor, dt, _n, b) { const on = !stage.calm && (this.el.closest('[data-over]') ?? this.el).matches(':hover'), a = spring(h, on ? 1 : 0, dt, 110, 13), q = stage.calm ? 0 : h.x, s = id === 'bowl' ? Math.min(b.w / 2.75, b.h / 1.95) : Math.min(b.w / 2.7, b.h / 1.8); g.position.set(b.x, b.y + q * s * 0.06 + (id === 'bowl' ? s * 0.2 : 0), 60); g.scale.setScalar(s); if (id === 'bowl') g.rotation.set(0.42 + q * 0.3, q * 1.1, -0.05); else g.rotation.set(0.7, 0.35 - q * 0.3, 0.55 + q * 0.12); return a } }
   }
 
   /** Throws a packet from an element to the cart link. */
