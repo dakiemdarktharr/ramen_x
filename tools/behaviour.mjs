@@ -143,6 +143,28 @@ const parts = {
     for (const h of ['#/', '#/shop', '#/shop/lemongrass-beef', '#/cook', '#/cart', '#/checkout', '#/about']) { await p.evaluate(h => { location.hash = h }, h); await settle(p); odd.push(...await p.evaluate(() => window.odd())) } ok(!odd.length, 'a control can be called by the words on it', [...new Set(odd)].join(' | '))
     await p.evaluate(() => { location.hash = '#/shop' }); await settle(p); const adds = await p.locator('main .add').evaluateAll(l => l.map(e => e.getAttribute('aria-label') ?? e.textContent)); ok(new Set(adds).size === 8, 'and every Add button says what it adds', adds.join()); await end(ok, p, 'spoken names')
   },
+  async 'full cart layout'(ok) {
+    const p = await open('#/cart', { query: '?flat', viewport: { width: 1081, height: 800 } }, { 'hup:cart:1': '{"lemongrass-beef":24,"chopsticks":24}' })
+    const separate = () => p.locator('.lines li').evaluateAll(rows => rows.length === 2 && rows.every(row => {
+      const name = row.querySelector('.name'), qty = row.querySelector('.qty').getBoundingClientRect(), price = row.querySelector('.price').getBoundingClientRect()
+      return name.scrollWidth <= name.clientWidth && qty.right <= price.left
+    }))
+    ok(await separate(), 'long cart names leave room for the quantity and price')
+    await p.setViewportSize({ width: 320, height: 800 })
+    ok(await separate(), 'a three-digit price fits beside the quantity on a narrow phone')
+    for (const h of ['#/shop', '#/']) {
+      await p.evaluate(h => { location.hash = h }, h); await settle(p)
+      for (const width of [320, 390, 761]) {
+        await p.setViewportSize({ width, height: 800 })
+        const fits = await p.locator('.cell .add[aria-disabled=true]').evaluateAll(buttons => buttons.length > 0 && buttons.every(button => {
+          const cell = button.closest('.cell').getBoundingClientRect(), b = button.getBoundingClientRect()
+          return b.right <= cell.right && button.scrollWidth <= button.clientWidth && button.innerText.includes('24 is the most')
+        }))
+        ok(fits, `the quantity limit fits its card at ${width} on ${h}`)
+      }
+    }
+    await end(ok, p, 'full cart')
+  },
   async 'small screens'(ok) {
     const p = await open('#/', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); for (const w of [320, 360, 390, 600, 768, 1024, 1280]) for (const h of ['#/', '#/shop', '#/shop/lemongrass-beef', '#/shop/bowl', '#/cook', '#/cart', '#/checkout', '#/about', '#/nothing']) { await p.setViewportSize({ width: w, height: 800 }); await p.evaluate(h => { location.hash = h }, h); await p.waitForTimeout(60); await p.waitForFunction(() => document.querySelector('.curtain').hidden); // `innerWidth` is no measure here: a phone makes it as wide as whatever sticks out.
       const o = await p.evaluate(w => { const r = [...document.querySelectorAll('main a, main button, main h1, main h2, header a')].filter(e => { const b = e.getBoundingClientRect(); return b.width && (b.right > w + 1 || b.left < -1) }).map(e => e.textContent.slice(0, 20)); return [document.documentElement.scrollWidth - w, r.join()] }, w); ok(o[0] <= 0 && !o[1], `fits ${w} ${h}`, o) } await end(ok, p, 'small')
