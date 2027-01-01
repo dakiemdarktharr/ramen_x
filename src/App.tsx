@@ -34,7 +34,11 @@ export function App() {
   useEffect(() => {
     history.scrollRestoration = 'manual'; shownEntry.current = entry.current = entryOf(history.state) || nameEntry()
     // Following a link is a popstate too. Only an entry that already has a name was reached with Back or Forward.
-    const f = () => { const old = entryOf(history.state); back.current = !!old; entry.current = old || nameEntry(location.hash === at.current ? shownEntry.current : undefined) }
+    const f = () => {
+      // Filters share the Shop component. Save the old position before a shorter list can clamp it.
+      if (parse(at.current).page === 'shop' && parse(location.hash).page === 'shop') scrolls.set(shownEntry.current, scrollY)
+      const old = entryOf(history.state); back.current = !!old; entry.current = old || nameEntry(location.hash === at.current ? shownEntry.current : undefined)
+    }
     addEventListener('popstate', f); return () => removeEventListener('popstate', f)
   }, [])
 
@@ -55,11 +59,12 @@ export function App() {
   }, [same, hash, shown])
 
   const key = viewKey(view), first = useRef(true)
+  const shopHash = view.page === 'shop' ? (same ? hash : at.current) : ''
   useLayoutEffect(() => {
     if (first.current) { first.current = false; return }
     scrollTo(0, back.current ? scrolls.get(entry.current) ?? 0 : 0); back.current = false
-    document.querySelector<HTMLElement>('main')?.focus({ preventScroll: true })
-  }, [key])
+    if (!document.activeElement?.closest('.filters')) document.querySelector<HTMLElement>('main')?.focus({ preventScroll: true })
+  }, [key, shopHash])
   useLayoutEffect(() => { stageRef.current?.sync() })
   useEffect(() => { if (up) stageRef.current?.begin() }, [ready]) // the models came after the loading screen had gone
   const title = view.page === 'home' ? 'Hup, instant ramen in three minutes' : `${view.page === 'product' ? product(view.id)!.name : view.page === 'cook' ? 'Cook' : view.page === 'order' ? 'Order placed' : view.page === 'lost' ? 'Page not found' : view.page[0].toUpperCase() + view.page.slice(1)} | Hup`

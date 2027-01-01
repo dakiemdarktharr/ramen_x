@@ -208,7 +208,12 @@ export class Stage {
   // ---- the four cuts of noodle, dry until pointed at ----
   private brick(el: HTMLElement, id: string): Actor {
     const p = PACKS.find(p => p.cut === id) as Pack, block = { value: 1 }, mat = loosen(painted(), block), m = solid(once(`cook:${p.cut}`, () => cookGeometry(p.cut)), mat), g = new THREE.Group(), h = { x: 1, v: 0 }, stage = this; g.add(m)
-    return { el, obj: g, kind: 'cut', id, gone: () => mat.dispose(), frame(this: Actor, dt, _n, b) { const on = this.el.closest('[data-over]')!.matches(':hover,:focus-within') || this.el.dataset.on === '1', a = spring(h, on ? 0 : 1, dt, stage.calm ? 900 : 34, stage.calm ? 60 : 11); block.value = clamp(h.x, 0, 1); const s = Math.min(b.w / 2.5, b.h / 1.9); g.position.set(b.x, b.y, 40); g.scale.setScalar(s); g.rotation.set(0.72, -0.35 + (1 - h.x) * 0.5, 0); return a } }
+    return { el, obj: g, kind: 'cut', id, gone: () => mat.dispose(), frame(this: Actor, dt, _n, b) {
+      const on = this.el.closest('[data-over]')!.matches(':hover,:focus-within') || this.el.dataset.on === '1', target = on ? 0 : 1
+      const moving = !stage.calm && spring(h, target, dt, 34, 11)
+      if (stage.calm && h.x !== target) { h.x = target; stage.stirred = true }
+      block.value = clamp(h.x, 0, 1); const s = Math.min(b.w / 2.5, b.h / 1.9); g.position.set(b.x, b.y, 40); g.scale.setScalar(s); g.rotation.set(0.72, -0.35 + (1 - h.x) * 0.5, 0); return moving
+    } }
   }
   private ware(el: HTMLElement, id: string): Actor {
     const g = new THREE.Group(), m = id === 'bowl' ? emptyBowl() : solid(once('sticks', chopsticks), gloss), h = { x: 0, v: 0 }, stage = this; g.add(m)

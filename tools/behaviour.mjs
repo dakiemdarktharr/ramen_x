@@ -165,6 +165,119 @@ const parts = {
     }
     await end(ok, p, 'full cart')
   },
+  async 'cart on Back when storage fails'(ok) {
+    const restore = async p => {
+      await p.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+      await p.waitForTimeout(100)
+      return cartN(p)
+    }
+    const p = await open('#/shop', { query: '?flat', init: () => {
+      const get = Storage.prototype.getItem, set = Storage.prototype.setItem
+      Storage.prototype.getItem = function (k) { if (window.blockRead) throw new DOMException('Unavailable', 'SecurityError'); return get.call(this, k) }
+      Storage.prototype.setItem = function (k, v) { if (window.blockWrite) throw new DOMException('Full', 'QuotaExceededError'); set.call(this, k, v) }
+    } })
+    const add = () => p.click('[data-cell=bowl] .add')
+    await p.evaluate(() => { window.blockRead = window.blockWrite = true })
+    await add(); await add()
+    ok(await restore(p) === '2', 'Back keeps an in-memory cart when storage is unavailable', await cartN(p))
+    await p.evaluate(() => { window.blockRead = false })
+    ok(await restore(p) === '2', 'a stale empty store cannot replace an unsaved cart', await cartN(p))
+    await p.evaluate(() => { window.blockWrite = false })
+    await add()
+    ok(await p.evaluate(() => JSON.parse(localStorage['hup:cart:1']).bowl === 3), 'a later edit saves the whole cart')
+    await p.evaluate(() => { window.blockRead = true })
+    ok(await restore(p) === '3', 'a failed read alone also keeps the cart', await cartN(p))
+    await p.evaluate(() => { window.blockRead = false; localStorage.removeItem('hup:cart:1') })
+    ok(await restore(p) === '0', 'Back still sees a genuine removal')
+    await add(); await p.click('.cartlink'); await p.click('.cart .wide'); await p.click('.notice .quiet')
+    await p.evaluate(() => { window.blockWrite = true })
+    await p.click('.checkout .loud'); await p.waitForSelector('.placed')
+    ok(await restore(p) === '0', 'Back cannot put a placed order back in the cart', await cartN(p))
+    await end(ok, p, 'storage failures')
+  },
+  async 'filter history'(ok) {
+    const p = await open('#/shop', { query: '?flat', viewport: { width: 360, height: 600 } })
+    const y = () => p.evaluate(() => scrollY)
+    await p.locator('footer a[href$=table]').scrollIntoViewIfNeeded()
+    const all = await y()
+    await p.click('footer a[href$=table]'); await p.waitForSelector('.wall.of-2'); await p.waitForTimeout(500)
+    ok(all > 600 && await y() === 0, 'a footer filter opens at the top', [all, await y()])
+    await p.evaluate(() => scrollTo(0, 180)); const table = await y()
+    await p.goBack(); await p.waitForSelector('.wall.of-8'); await p.waitForTimeout(500)
+    ok(Math.abs(await y() - all) < 2, 'Back restores the longer list', [all, await y()])
+    await p.goForward(); await p.waitForSelector('.wall.of-2'); await p.waitForTimeout(500)
+    ok(table > 0 && Math.abs(await y() - table) < 2, 'Forward restores the filtered list', [table, await y()])
+    await end(ok, p, 'filter history')
+  },
+  async 'still bowl and invalid address'(ok) {
+    const p = await open('#/shop/burnt-garlic', { query: '?flat' })
+    await p.focus('.act .loud'); await p.keyboard.press('Tab')
+    ok(!await p.locator('[data-turn]').isVisible() && !await p.evaluate(() => document.activeElement.matches('[data-turn]')), 'a still bowl offers no unusable keyboard controls')
+    await p.click('.act .loud'); await p.click('.cartlink'); await p.click('.cart .wide'); await p.click('.notice .quiet')
+    await p.fill('[name=email]', 'a@b..cde'); await p.click('.checkout .loud'); await settle(p)
+    ok(await p.locator('#e-email').isVisible() && await cartN(p) === '1' && await p.evaluate(() => document.activeElement.name === 'email'), 'an empty domain label keeps the order in checkout')
+    await end(ok, p, 'still bowl and address')
+  },
+  async 'pause at the deadline'(ok) {
+    const p = await open('#/cook', { query: '?flat', init: () => {
+      window.now = Date.now(); Date.now = () => window.now
+      window.chimes = 0
+      window.AudioContext = class { constructor() { window.chimes++; throw new Error('silent test') } }
+    } })
+    await p.click('.cookpage .loud'); await p.waitForSelector('.time')
+    await p.evaluate(() => { window.now += 179870 })
+    await p.waitForFunction(() => document.querySelector('.time')?.innerText === '0:01')
+    await p.evaluate(() => { window.now += 160; document.querySelector('.cookpage .loud').click() })
+    await p.waitForTimeout(600)
+    ok(/slurp/.test(await h1(p)), 'Pause after expiry completes the bowl even between ticks', await h1(p))
+    ok(await p.evaluate(() => window.chimes === 1 && /^Ready/.test(document.querySelector('[role=status].hidden').textContent)), 'expiry announces and chimes once')
+    await end(ok, p, 'deadline')
+  },
+  async 'reduced motion on a slow screen'(ok) {
+    const p = await open('#/about', { reducedMotion: 'reduce', init: () => {
+      const raf = window.requestAnimationFrame.bind(window), gl = WebGL2RenderingContext.prototype, draw = gl.drawElements
+      window.draws = 0
+      gl.drawElements = function (...args) { window.draws++; return draw.apply(this, args) }
+      window.requestAnimationFrame = f => setTimeout(() => raf(f), 35)
+    } })
+    await models(p); await p.evaluate(() => document.querySelector('.cuts').scrollIntoView())
+    const spot = '.cuts button:nth-child(2) .spot', dry = await atRest(p, spot)
+    await p.focus('.cuts button:nth-child(2)')
+    const frames = () => p.evaluate(async () => {
+      for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame)
+      return window.draws
+    })
+    const n = await frames(), loose = await look(p, spot)
+    ok(apart(dry, loose) > 2, 'focus loosens the block with reduced motion', apart(dry, loose))
+    ok(await frames() === n, 'a focused block stops drawing on a slow screen')
+    await end(ok, p, 'slow screen')
+  },
+  async 'cooking before models arrive'(ok) {
+    for (const done of [false, true]) {
+      const p = await open('#/cook', { reducedMotion: 'reduce', init: () => {
+        const decode = HTMLImageElement.prototype.decode, wait = new Promise(resolve => { window.showModels = resolve })
+        HTMLImageElement.prototype.decode = async function () { await wait; return decode.call(this) }
+        window.now = Date.now(); Date.now = () => window.now
+      } })
+      const prepare = async () => {
+        await p.click('.cookpage .loud'); await p.waitForSelector('.time')
+        await p.evaluate(() => { window.now += 90000 })
+        await p.waitForFunction(() => document.querySelector('.time')?.innerText === '1:30')
+        await p.click(done ? '.cookpage .quiet' : '.cookpage .loud')
+      }
+      await prepare()
+      ok(await p.locator('.pot .still').isVisible(), 'cooking starts on the still picture')
+      await p.evaluate(() => window.showModels()); await models(p)
+      const late = await atRest(p, '.pot')
+      if (!done) await p.click('.cookpage .quiet')
+      await p.click('.cookpage .quiet')
+      const ready = await atRest(p, '.pot')
+      await prepare()
+      const normal = await atRest(p, '.pot')
+      ok(apart(ready, normal) > 2 && apart(late, normal) < 1, done ? 'a finished bowl stays finished' : 'a paused bowl keeps its progress', [apart(ready, normal), apart(late, normal)])
+      await end(ok, p, 'late cook')
+    }
+  },
   async 'small screens'(ok) {
     const p = await open('#/', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); for (const w of [320, 360, 390, 600, 768, 1024, 1280]) for (const h of ['#/', '#/shop', '#/shop/lemongrass-beef', '#/shop/bowl', '#/cook', '#/cart', '#/checkout', '#/about', '#/nothing']) { await p.setViewportSize({ width: w, height: 800 }); await p.evaluate(h => { location.hash = h }, h); await p.waitForTimeout(60); await p.waitForFunction(() => document.querySelector('.curtain').hidden); // `innerWidth` is no measure here: a phone makes it as wide as whatever sticks out.
       const o = await p.evaluate(w => { const r = [...document.querySelectorAll('main a, main button, main h1, main h2, header a')].filter(e => { const b = e.getBoundingClientRect(); return b.width && (b.right > w + 1 || b.left < -1) }).map(e => e.textContent.slice(0, 20)); return [document.documentElement.scrollWidth - w, r.join()] }, w); ok(o[0] <= 0 && !o[1], `fits ${w} ${h}`, o) } await end(ok, p, 'small')
