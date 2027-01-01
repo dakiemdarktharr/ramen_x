@@ -72,7 +72,7 @@ const parts = {
     ok(await p.evaluate(() => !/test person|example|testville|te1/i.test(JSON.stringify(localStorage))), 'nothing personal is kept'); await end(ok, p, 'buying with only the keyboard')
   },
   async 'links that are typed or broken'(ok) {
-    const p = await open('#/shop/miso-corn-butter'); ok(/Miso/.test(await h1(p)), 'product link'); for (const [h, t] of [['#/shop/%E0%A4%A', /eaten/], ['#/shop/constructor', /eaten/], ['#/cook/bowl', /eaten|Boil/], ['#/checkout', /empty/], ['#/order', /No order/], ['#/shop?show=zzz', /Shop/], ['#/shop?show=vegan', /Shop/], ['#/x/<img src=x onerror=alert(1)>', /eaten/]]) { await p.evaluate(h => { location.hash = h }, h); await settle(p); ok(t.test(await h1(p)), h, await h1(p)) } await end(ok, p, 'links that are typed or broken')
+    const p = await open('#/shop/miso-corn-butter'); ok(/Miso/.test(await h1(p)), 'product link'); for (const [h, t] of [['#//bowl', /eaten/], ['#//oops', /eaten/], ['#/shop/%E0%A4%A', /eaten/], ['#/shop/constructor', /eaten/], ['#/cook/bowl', /eaten|Boil/], ['#/checkout', /empty/], ['#/order', /No order/], ['#/shop?show=zzz', /Shop/], ['#/shop?show=vegan', /Shop/], ['#/x/<img src=x onerror=alert(1)>', /eaten/]]) { await p.evaluate(h => { location.hash = h }, h); await settle(p); ok(t.test(await h1(p)), h, await h1(p)) } await end(ok, p, 'links that are typed or broken')
   },
   async 'damaged storage'(ok) {
     const p = await open('#/cart', {}, { 'hup:cart:1': '{"burnt-garlic":"9","bowl":2,"evil":1}', 'hup:order:1': '{{{' }); ok(await cartN(p) === '2', 'only the good line is kept'); await end(ok, p, 'damaged storage')
@@ -413,6 +413,102 @@ const parts = {
     const up = await draws()
     ok(await draws() === up, 'letting go ends the movement immediately')
     await end(ok, p, 'quiet letters')
+  },
+  async 'time lost during the pour'(ok) {
+    const p = await open('#/cook', { reducedMotion: 'no-preference', init: () => {
+      let now = Date.now()
+      Date.now = () => now
+      window.chimes = 0
+      window.AudioContext = class { constructor() { window.chimes++; throw Error('no sound') } }
+      const schedule = window.setTimeout.bind(window)
+      window.setTimeout = (fn, ms, ...args) => {
+        if (ms !== 3400) return schedule(fn, ms, ...args)
+        window.resumePour = elapsed => { now += elapsed; window.resumePour = null; fn(...args) }
+      }
+    } })
+    await models(p)
+    for (const elapsed of [60000, 240000]) {
+      await p.click('.cookpage .loud')
+      await p.waitForFunction(() => !!window.resumePour, null, { timeout: 5000 })
+      await p.evaluate(ms => window.resumePour(ms), elapsed); await p.waitForTimeout(600)
+      if (elapsed === 60000) {
+        ok(await h1(p) === '2:04', 'the timer includes time spent away during the pour', await h1(p))
+        await p.click('.cookpage .quiet'); await p.click('.cookpage .quiet')
+      } else {
+        ok(/slurp/.test(await h1(p)) && await p.evaluate(() => window.chimes === 1), 'returning after the deadline finishes once', await h1(p))
+      }
+    }
+    await end(ok, p, 'delayed pour')
+  },
+  async 'long email at checkout'(ok) {
+    const address = 'a'.repeat(56) + '@' + 'b'.repeat(50) + '.example.test'
+    for (const suffix of ['/path', '.invalid']) {
+      const p = await open('#/checkout', { query: '?flat' }, { 'hup:cart:1': '{"bowl":1}' })
+      await p.click('.notice .quiet'); await p.fill('[name=email]', address + suffix)
+      ok(await p.inputValue('[name=email]') === address + suffix, 'pasting a long address preserves its ending', suffix)
+      await p.click('.checkout .loud'); await settle(p)
+      if (suffix === '/path') ok(await p.locator('#e-email').isVisible() && await cartN(p) === '1' && await p.evaluate(() => document.activeElement.name === 'email' && !localStorage['hup:order:1']), 'a long address with a path is refused')
+      else ok(await h1(p) === 'Order placed', 'a long valid address is accepted')
+      await end(ok, p, 'long email')
+    }
+  },
+  async 'turning a bowl with reduced motion'(ok) {
+    const p = await open('#/shop/burnt-garlic', { reducedMotion: 'reduce', init: () => {
+      const gl = WebGL2RenderingContext.prototype, draw = gl.drawElements
+      window.draws = 0
+      gl.drawElements = function (...args) { window.draws++; return draw.apply(this, args) }
+    } })
+    await models(p)
+    for (const input of ['ArrowRight', 'drag']) {
+      const before = await atRest(p, '.turn')
+      const [start, first, later] = await p.locator('.turn').evaluate(async (el, input) => {
+        const draws = async n => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame); return window.draws }
+        const start = window.draws
+        if (input === 'drag') {
+          for (const [type, clientX] of [['pointerdown', 300], ['pointermove', 320], ['pointerup', 320]]) el.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX }))
+        } else el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: input }))
+        return [start, await draws(2), await draws(6)]
+      }, input)
+      ok(first > start && first === later, input + ' turns the bowl without spinning on', [start, first, later])
+      ok(apart(before, await look(p, '.turn')) > 0.5, input + ' changes the picture')
+    }
+    await end(ok, p, 'turning a bowl')
+  },
+  async 'cartons and noodle cuts without WebGL'(ok) {
+    const p = await open('#/', { query: '?flat', viewport: { width: 390, height: 844 } })
+    const still = async spot => {
+      await spot.scrollIntoViewIfNeeded()
+      return spot.evaluate(async el => {
+        const img = [...el.querySelectorAll('img')].find(i => i.offsetWidth && i.offsetHeight)
+        if (!img) return ''
+        await img.decode()
+        return img.naturalWidth ? img.currentSrc : ''
+      })
+    }
+    const carton = () => still(p.locator('[data-3d=carton]'))
+    ok(!!await carton(), 'the home page shows a carton')
+    await p.evaluate(() => { location.hash = '#/cart' }); await settle(p)
+    const empty = await carton()
+    ok(!!empty, 'the empty cart has a picture')
+    await p.click('.cart .quiet')
+    const full = await carton()
+    ok(full && full !== empty, 'a dozen fills the carton')
+    await p.click('.cart .loud.wide'); await settle(p)
+    ok(!!full && await carton() === full, 'checkout shows the filled carton')
+    await p.click('.notice .quiet'); await p.click('.checkout .loud'); await settle(p)
+    const shut = await carton()
+    ok(shut && shut !== full && shut !== empty, 'the order shows a closed carton')
+    await p.evaluate(() => { location.hash = '#/about' }); await settle(p)
+    const pictures = new Set()
+    for (const button of await p.locator('.cuts button').all()) {
+      await p.mouse.move(0, 0)
+      const dry = await still(button)
+      await button.click()
+      const loose = await still(button)
+      if (dry && loose) { pictures.add(dry); pictures.add(loose) }
+    }
+    ok(pictures.size === 8, 'each cut shows its own dry and loose noodles', pictures.size)
+    await end(ok, p, 'flat pictures')
   },
   async 'small screens'(ok) {
     const options = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }

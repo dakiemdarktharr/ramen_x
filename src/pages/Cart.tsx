@@ -40,7 +40,7 @@ export function Checkout() {
   // Placing the order empties the cart and the address at once. `sent` is what was ordered, so the form does not flash empty while the page changes.
   const live = useShop(), sent = useRef<typeof live | null>(null), { cart, address: a, speed, pay } = sent.current ?? live, [tried, setTried] = useState(false), errors = tried ? checkAddress(a) : {}, form = useRef<HTMLFormElement>(null), t = totals(cart, speed)
   if (!count(cart)) return <section className="cart"><div className="words"><h1>Your cart is empty</h1><a className="loud" href="#/shop"><span>Pick a flavour</span></a></div></section>
-  const put = (k: keyof Address, v: string) => set({ address: { ...get().address, [k]: v.slice(0, 120) } })
+  const put = (k: keyof Address, v: string) => set({ address: { ...get().address, [k]: k === 'email' ? v : v.slice(0, 120) } })
   const send = (e: FormEvent) => {
     e.preventDefault(); if (sent.current) return
     const wrong = Object.keys(checkAddress(a)); setTried(true)

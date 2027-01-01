@@ -1,17 +1,24 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { LOGO } from './glyph.ts'
-import { MOST, product, room, type Pack } from './shop.ts'
+import { BOX, MOST, product, room, type Pack } from './shop.ts'
 import { photo, stageRef } from './stage-ref.ts'
 import { addQty, changeQty, get, useShop } from './store.ts'
 
 export const Logo = ({ label = 'Hup' }: { label?: string }) => <svg className="logo" viewBox="-0.25 -1.82 5.35 2.44" role="img" aria-label={label}><path d={LOGO} fill="none" stroke="currentColor" strokeWidth="0.072" strokeLinecap="round" strokeLinejoin="round" /></svg>
 export const ground = (p: { ground: string; on: string }) => ({ '--ground': p.ground, '--on': p.on }) as CSSProperties
 
-const STILL: Record<string, (id: string) => string> = { hero: id => (id === 'burnt-garlic' ? 'hero' : `bowl-${id}`), pack: id => `pack-${id}`, bowl: id => `bowl-${id}`, cook: id => `bowl-${id}`, ware: id => `ware-${id}` }
+const STILL: Record<string, (id: string) => string> = { hero: id => (id === 'burnt-garlic' ? 'hero' : `bowl-${id}`), pack: id => `pack-${id}`, bowl: id => `bowl-${id}`, cook: id => `bowl-${id}`, ware: id => `ware-${id}`, cut: id => `cut-${id.toLowerCase().replaceAll(' ', '-')}` }
 /** A place on the page that a 3D model stands in. Without 3D it shows a still picture of the same thing. */
 export function Spot({ kind, id = '', name, className = '', ...rest }: { kind: string; id?: string; name?: string; className?: string; [k: `data-${string}`]: string | number | undefined }) {
-  const still = STILL[kind]?.(id)
-  return <div className={`spot ${className}`} data-3d={kind} data-id={id} data-key={name ?? kind} aria-hidden="true" {...rest}>{still && <img className="still" loading="lazy" src={photo(still)} alt="" draggable={false} />}</div>
+  let still = STILL[kind]?.(id)
+  if (kind === 'carton') {
+    const full = String(rest['data-items']).split(',').length === BOX
+    still = rest['data-shut'] === '1' ? 'carton-shut' : full ? 'carton-dozen' : 'carton-open'
+  }
+  return <div className={`spot ${className}`} data-3d={kind} data-id={id} data-key={name ?? kind} aria-hidden="true" {...rest}>
+    {still && <img className="still" loading="lazy" src={photo(still)} alt="" draggable={false} />}
+    {kind === 'cut' && <img className="still loose" loading="lazy" src={photo(still + '-loose')} alt="" draggable={false} />}
+  </div>
 }
 
 let said: ((s: string) => void) | null = null

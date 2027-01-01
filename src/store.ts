@@ -32,7 +32,7 @@ export type Route = { page: 'home' | 'about' | 'cart' | 'checkout' | 'order' | '
 export function parse(hash: string): Route {
   const [path, query = ''] = hash.replace(/^#\/?/, '').split('?'), [a = '', b = '', more] = path.split('/'), lost: Route = { page: 'lost' }
   if (more !== undefined) return lost
-  if (!a) return { page: 'home' }
+  if (!a) return path ? lost : { page: 'home' }
   if (a === 'shop' && !b) { const f = new URLSearchParams(query).get('show') ?? 'all'; return { page: 'shop', show: isFilter(f) ? f : 'all' } }
   if (a === 'shop') return product(b) ? { page: 'product', id: b } : lost
   if (a === 'cook') return !b ? { page: 'cook', id: state.flavour } : pack(b) ? { page: 'cook', id: b } : lost

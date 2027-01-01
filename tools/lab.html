@@ -7,8 +7,8 @@ import '@fontsource/gasoek-one'; import '@fontsource-variable/wix-madefor-text'
 import { NoodleWord } from '/src/three/word.ts'
 import { printPack, packGeometry, packMaterials } from '/src/three/pack.ts'
 import { buildCarton, slot } from '/src/three/carton.ts'
-import { tubes } from '/src/three/noodles.ts'
-import { seeded } from '/src/three/kit.ts'
+import { cookGeometry, loosen, tubes } from '/src/three/noodles.ts'
+import { painted, seeded } from '/src/three/kit.ts'
 import { PACKS } from '/src/shop.ts'
 const q = new URLSearchParams(location.search), v = q.get('v') || 'bowls', st = studio(document.querySelector('canvas'), true), W = +(q.get('w') || innerWidth), H = +(q.get('h') || innerHeight)
 st.gl.setPixelRatio(+(q.get('dpr') || 1)); st.gl.setSize(W, H); st.frame(W, H)
@@ -26,6 +26,10 @@ if (v === 'packs') for (const [i, p] of PACKS.entries()) { const m = await packM
 if (v === 'pack') add(await packMesh(P), 0, -H * .47, H * .94 / 1.36, .06, -.1)
 if (v === 'ware') add(emptyBowl(), 0, H * .08, W / 2.75, .42)
 if (v === 'curtain') { const r = seeded(4), paths = []; for (let k = 0; k < 46; k++) { const x = (k / 45 - .5) * 1.09 * W, a = r() * 6, top = H / 2 - 20 - r() * 150, low = -H / 2 + 20 + r() * 150; paths.push(Array.from({ length: 150 }, (_, i) => { const y = low + (top - low) * i / 149; return new THREE.Vector3(x + Math.sin(y * .009 + a) * 13, y, Math.sin(k * 2.4) * 24 + Math.sin(y * .012 + a) * 10) })) } add(solid(tubes(paths, 27, 27, 12), paint), 0, 0, 1, 0) }
-if (v === 'carton') { const c = buildCarton(), g = new THREE.Group(); c.shut(+(q.get('shut') || 0)); g.add(c.group); for (let i = 0; i < +(q.get('n') || 12); i++) { const m = await packMesh(PACKS[i % 6]), s = slot(i); m.position.set(s.x, .32, s.z); m.rotation.x = -.06; g.add(m) } add(g, 0, -H * .32, W / 4.6, .42, -.24) }
+if (v === 'cut') {
+  const dry = q.has('loose') ? 0 : 1
+  add(solid(cookGeometry(q.get('cut')), loosen(painted(), { value: dry })), 0, 0, Math.min(W / 2.5, H / 1.9), .72, .15 - dry * .5)
+}
+if (v === 'carton') { const c = buildCarton(), g = new THREE.Group(); c.shut(+(q.get('shut') || 0)); g.add(c.group); for (let i = 0; i < +(q.get('n') || 12); i++) { const m = await packMesh(PACKS[Math.floor(i / 2) % 6]), s = slot(i); m.position.set(s.x, .42, s.z); m.rotation.x = -.06; g.add(m) } add(g, 0, -H * .205, W / 5.85, .44, -.3) }
 st.gl.render(st.scene, st.cam); document.title = 'ready'
 </script>

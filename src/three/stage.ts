@@ -151,9 +151,23 @@ export class Stage {
     const g = new THREE.Group(), spin = new THREE.Group(); spin.add(fullBowl(findPack(id)!)); g.add(spin)
     let yaw = 0, v = 0, grab = false, px = 0; const pop = { x: this.calm ? 1 : 0, v: 0 }, t0 = performance.now() + 160
     const down = (e: PointerEvent) => { if (e.button || !(e.target as Element).closest?.('[data-turn]')) return; grab = true; px = e.clientX; this.wake() }
-    const move = (e: PointerEvent) => { if (!grab) return; v = (e.clientX - px) * 0.0085; yaw += v; px = e.clientX; this.wake() }, up = () => { grab = false }
+    const move = (e: PointerEvent) => {
+      if (!grab) return
+      const turn = (e.clientX - px) * 0.0085
+      yaw += turn; px = e.clientX
+      if (this.calm) this.stirred = true
+      else v = turn
+      this.wake()
+    }, up = () => { grab = false }
     addEventListener('pointerdown', down); addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up)
-    const key = (e: KeyboardEvent) => { if (!(e.target as Element).matches?.('[data-turn]')) return; if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { v = e.key === 'ArrowLeft' ? -0.09 : 0.09; e.preventDefault(); this.wake() } }; addEventListener('keydown', key)
+    const key = (e: KeyboardEvent) => {
+      if (!(e.target as Element).matches?.('[data-turn]') || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
+      const direction = e.key === 'ArrowLeft' ? -1 : 1
+      if (this.calm) { yaw += direction * Math.PI / 2; this.stirred = true }
+      else v = direction * 0.09
+      e.preventDefault(); this.wake()
+    }
+    addEventListener('keydown', key)
     return {
       el, obj: g, kind: 'bowl', id,
       gone: () => { removeEventListener('pointerdown', down); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); removeEventListener('keydown', key) },

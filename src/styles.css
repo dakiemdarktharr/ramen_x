@@ -33,6 +33,8 @@ main:focus, h1:focus { outline: none; }
 .spot { position: relative; }
 .still { display: none; width: 100%; height: 100%; object-fit: contain; }
 html.flat .still { display: block; }
+html.flat .cuts .loose, html.flat .cuts button:is(:hover, :focus-within, [aria-expanded=true]) .still:first-child { display: none; }
+html.flat .cuts button:is(:hover, :focus-within, [aria-expanded=true]) .loose { display: block; }
 html:not([data-models=on]) .turn, html.flat .turn { display: none; }
 
 /* Header */
