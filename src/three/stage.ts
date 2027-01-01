@@ -21,7 +21,9 @@ const stepOf = (t: number) => (t > HOVER ? Math.ceil(t) : 0)
 interface Box { x: number; y: number; w: number; h: number; bottom: number; top: number }
 interface Actor { el: HTMLElement; obj: THREE.Group; kind: string; id: string; frame(dt: number, now: number, box: Box): boolean; gone?(): void; point?(x: number, y: number, vx: number, vy: number): void }
 interface Pose { x: number; y: number; z: number; s: number; rx: number; ry: number; rz: number }
-const spring = (v: { x: number; v: number }, to: number, dt: number, k = 180, c = 18) => { const h = Math.min(dt, 0.033); v.v += ((to - v.x) * k - v.v * c) * h; v.x += v.v * h; return Math.abs(v.v) > 0.002 || Math.abs(to - v.x) > 0.0008 }
+const spring = (v: { x: number; v: number }, to: number, dt: number, calm: boolean, k = 180, c = 18) => {
+  if (calm) { v.x = to; v.v = 0; return false }
+  const h = Math.min(dt, 0.033); v.v += ((to - v.x) * k - v.v * c) * h; v.x += v.v * h; return Math.abs(v.v) > 0.002 || Math.abs(to - v.x) > 0.0008 }
 
 export class Stage {
   private st; private W = 0; private H = 0; private raf = 0; private last = 0; private slow = 0; private ratio = 2
@@ -120,11 +122,15 @@ export class Stage {
         unit = Math.min(b.w / 5.7, b.h / tall); cx = b.x - ((WORD.left + WORD.right) / 2 - 0.02) * unit; cy = b.top - (b.h - tall * unit) / 2 - 1.86 * unit
         if (want !== shown && swap < 0) { swap = now }
         const t = (now - stage.heroIn.t0) / 1000
-        if (stage.calm) { grow = 1; if (want !== shown) serve(want); swap = -1 }
+        if (stage.calm) {
+          grow = 1; done = true; swap = -1; stage.heroIn.t0 = now - 1000
+          if (want !== shown) serve(want)
+          if (!w.held && w.energy) w.still()
+        }
         else if (swap >= 0) { // slurp back into the bowl, change the bowl, shoot out again
           const q = (now - swap) / 1000; if (q < 0.24) grow = Math.min(grow, 1 - inOut(clamp(q / 0.24, 0, 1))); else { if (want !== shown) { serve(want); hop.v = 9; yaw.v = 7 } stage.heroIn.t0 = now + 90; swap = -1; done = false; grow = 0 }
         } else { grow = t < 0 || !Number.isFinite(t) ? 0 : out(clamp(t / 0.95, 0, 1)); if (grow >= 0.97 && !done) { done = true; w.kick(1.5) } }
-        const a = spring(hop, 0, dt, 260, 14), c = spring(yaw, 0, dt, 90, 12); w.step(dt)
+        const a = spring(hop, 0, dt, stage.calm, 260, 14), c = spring(yaw, 0, dt, stage.calm, 90, 12); w.step(dt)
         w.build(grow); w.mesh.position.set(cx, cy, 10); w.mesh.scale.setScalar(unit)
         const s = unit * 1.28; spot.position.set(b.x, cy - 1.27 * unit + hop.x * 9, 0); spot.scale.set(s * (1 - hop.x * 0.04), s * (1 + hop.x * 0.06), s * (1 - hop.x * 0.04)); spot.rotation.set(0.5, yaw.x * 0.5, 0)
         return a || c || swap >= 0 || grow < 1 && Number.isFinite(t) || w.energy > 0.0015 || w.held
@@ -142,11 +148,12 @@ export class Stage {
       frame(this: Actor, dt, now, b) {
         const lean = Number(this.el.dataset.lean ?? -0.16), s = Math.min(b.w / 1.04, b.h / (PACK_H * 1.04)), to: Pose = { x: b.x, y: b.bottom + (b.h - s * PACK_H) / 2, z: 40, s, rx: 0.1, ry: lean, rz: 0 }
         if (this.el !== last) { last = this.el; if (cur && !stage.calm) { from = cur; t0 = now } }
+        if (stage.calm) from = null
         let p = to, busy = false
         if (from) { const k = clamp((now - t0) / 560, 0, 1), q = inOut(k); p = { x: lerp(from.x, to.x, q), y: lerp(from.y, to.y, q) + Math.sin(k * Math.PI) * 46, z: 40 + Math.sin(k * Math.PI) * 220, s: lerp(from.s, to.s, q), rx: to.rx, ry: lerp(from.ry, to.ry - Math.PI * 2, q), rz: Math.sin(k * Math.PI) * 0.12 }; busy = k < 1; if (!busy) from = null }
         cur = { ...p, ry: to.ry }
         const over = this.el.closest('[data-over]') ?? this.el, inside = !stage.calm && over.matches(':hover'), r = over.getBoundingClientRect(), mx = clamp((stage.mouse.x - r.left - r.width / 2) / (r.width / 2), -1, 1), my = clamp((stage.mouse.y - scrollY - r.top - r.height / 2) / (r.height / 2), -1, 1)
-        const a = spring(hot, inside ? 1 : 0, dt), c = spring(tx, inside ? mx : 0, dt, 120, 15), d = spring(ty, inside ? my : 0, dt, 120, 15), q = stage.calm ? 0 : 1
+        const a = spring(hot, inside ? 1 : 0, dt, stage.calm), c = spring(tx, inside ? mx : 0, dt, stage.calm, 120, 15), d = spring(ty, inside ? my : 0, dt, stage.calm, 120, 15), q = stage.calm ? 0 : 1
         g.position.set(p.x, p.y + hot.x * s * 0.05 * q, p.z + hot.x * 60 * q); g.scale.setScalar(p.s * (1 + hot.x * 0.035 * q)); g.rotation.set(p.rx + ty.x * 0.16 * q, p.ry + tx.x * 0.42 * q + hot.x * -lean * 0.6 * q, p.rz - tx.x * 0.05 * q)
         return busy || a || c || d
       },
@@ -180,7 +187,7 @@ export class Stage {
       gone: () => { removeEventListener('pointerdown', down); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); removeEventListener('keydown', key) },
       frame(dt, now, b) {
         if (stage.calm) { pop.x = 1; pop.v = v = 0 }
-        const a = !stage.calm && (now > t0 ? spring(pop, 1, dt, 150, 15) : true)
+        const a = !stage.calm && (now > t0 ? spring(pop, 1, dt, stage.calm, 150, 15) : true)
         if (!grab) { const r = roll(v, dt); yaw += r.by; v = r.v } else v *= 0.8
         const s = Math.min(b.w / 2.62, b.h / 2.25) * Math.max(0.001, pop.x); g.position.set(b.x, b.y - s * 0.02, 460); g.scale.setScalar(s); g.rotation.set(0.66, 0, 0); spin.rotation.y = yaw + (1 - pop.x) * 1.4
         return a || Math.abs(v) > 0.0004
@@ -217,11 +224,11 @@ export class Stage {
         left.forEach((id, i) => { const m = stage.packMesh(id); c.group.add(m); keep.push({ id, m, y: { x: stage.calm ? 0 : 2.2 + (first ? i * 0.35 : 0), v: 0 } }) })
         have = keep; first = false
         let busy = false
-        have.forEach((h, i) => { const s = slot(i), k = spring(h.y, 0, dt, 120, 14); busy ||= k; const down = closing ? smoothstep(t, 0.2, 0.8) : 0; if (h.m.position.x === 0 && h.m.position.z === 0) h.m.position.set(s.x, 0, s.z); const a = stage.calm ? 1 : Math.min(1, dt * 12); h.m.position.x = lerp(h.m.position.x, s.x, a); h.m.position.z = lerp(h.m.position.z, s.z, a); busy ||= Math.abs(h.m.position.x - s.x) + Math.abs(h.m.position.z - s.z) > 0.004; h.m.position.y = 0.06 + Math.max(h.y.x, -0.02) + 0.36 * (1 - down); h.m.scale.set(1, 1 - down * 0.02, 1); h.m.rotation.x = -0.07 * (1 - down) })
+        have.forEach((h, i) => { const s = slot(i), k = spring(h.y, 0, dt, stage.calm, 120, 14); busy ||= k; const down = closing ? smoothstep(t, 0.2, 0.8) : 0; if (h.m.position.x === 0 && h.m.position.z === 0) h.m.position.set(s.x, 0, s.z); const a = stage.calm ? 1 : Math.min(1, dt * 12); h.m.position.x = lerp(h.m.position.x, s.x, a); h.m.position.z = lerp(h.m.position.z, s.z, a); busy ||= Math.abs(h.m.position.x - s.x) + Math.abs(h.m.position.z - s.z) > 0.004; h.m.position.y = 0.06 + Math.max(h.y.x, -0.02) + 0.36 * (1 - down); h.m.scale.set(1, 1 - down * 0.02, 1); h.m.rotation.x = -0.07 * (1 - down) })
         if (!closing) t = shut = 0 // the same box goes on to the next page, where it is open again
-        else if (stage.calm) t = shut = 1
+        else if (stage.calm) { t = 2.4; shut = 1 }
         else { t += dt; shut = clamp((t - 0.7) / 1.5, 0, 1); if (shut >= 1 && t - dt < 2.2) lift.v = 7; busy ||= t < 2.4 }
-        const k = spring(lift, 0, dt, 170, 11); c.shut(shut); have.forEach(h => { h.m.visible = shut < 0.95 })
+        const k = spring(lift, 0, dt, stage.calm, 170, 11); c.shut(shut); have.forEach(h => { h.m.visible = shut < 0.95 })
         const s = Math.min(b.w / (CARTON.w * 1.5), b.h / 3.9); g.position.set(b.x, b.bottom + s * 0.62 + lift.x * s * 0.6, 0); g.scale.set(s, s * (1 + lift.x * 0.12), s); g.rotation.set(0.44, -0.3 + lift.x * 0.1, 0)
         return busy || k
       },
@@ -233,14 +240,14 @@ export class Stage {
     const p = PACKS.find(p => p.cut === id) as Pack, block = { value: 1 }, mat = loosen(painted(), block), m = solid(once(`cook:${p.cut}`, () => cookGeometry(p.cut)), mat), g = new THREE.Group(), h = { x: 1, v: 0 }, stage = this; g.add(m)
     return { el, obj: g, kind: 'cut', id, gone: () => mat.dispose(), frame(this: Actor, dt, _n, b) {
       const on = this.el.closest('[data-over]')!.matches(':hover,:focus-within') || this.el.dataset.on === '1', target = on ? 0 : 1
-      const moving = !stage.calm && spring(h, target, dt, 34, 11)
-      if (stage.calm && h.x !== target) { h.x = target; stage.stirred = true }
+      if (stage.calm && h.x !== target) stage.stirred = true
+      const moving = spring(h, target, dt, stage.calm, 34, 11)
       block.value = clamp(h.x, 0, 1); const s = Math.min(b.w / 2.5, b.h / 1.9); g.position.set(b.x, b.y, 40); g.scale.setScalar(s); g.rotation.set(0.72, -0.35 + (1 - h.x) * 0.5, 0); return moving
     } }
   }
   private ware(el: HTMLElement, id: string): Actor {
     const g = new THREE.Group(), m = id === 'bowl' ? emptyBowl() : solid(once('sticks', chopsticks), gloss), h = { x: 0, v: 0 }, stage = this; g.add(m)
-    return { el, obj: g, kind: 'ware', id, frame(this: Actor, dt, _n, b) { const on = !stage.calm && (this.el.closest('[data-over]') ?? this.el).matches(':hover'), a = spring(h, on ? 1 : 0, dt, 110, 13), q = stage.calm ? 0 : h.x, s = id === 'bowl' ? Math.min(b.w / 2.75, b.h / 1.95) : Math.min(b.w / 2.7, b.h / 1.8); g.position.set(b.x, b.y + q * s * 0.06 + (id === 'bowl' ? s * 0.2 : 0), 60); g.scale.setScalar(s); if (id === 'bowl') g.rotation.set(0.42 + q * 0.3, q * 1.1, -0.05); else g.rotation.set(0.7, 0.35 - q * 0.3, 0.55 + q * 0.12); return a } }
+    return { el, obj: g, kind: 'ware', id, frame(this: Actor, dt, _n, b) { const on = !stage.calm && (this.el.closest('[data-over]') ?? this.el).matches(':hover'), a = spring(h, on ? 1 : 0, dt, stage.calm, 110, 13), q = stage.calm ? 0 : h.x, s = id === 'bowl' ? Math.min(b.w / 2.75, b.h / 1.95) : Math.min(b.w / 2.7, b.h / 1.8); g.position.set(b.x, b.y + q * s * 0.06 + (id === 'bowl' ? s * 0.2 : 0), 60); g.scale.setScalar(s); if (id === 'bowl') g.rotation.set(0.42 + q * 0.3, q * 1.1, -0.05); else g.rotation.set(0.7, 0.35 - q * 0.3, 0.55 + q * 0.12); return a } }
   }
 
   /** Throws a packet from an element to the cart link. */

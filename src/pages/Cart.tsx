@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 're
 import { Icon, keepFocus, Qty, say, Spot } from '../bits.tsx'
 import { arrives, BOX, checkAddress, COUNTRIES, count, fillBox, makeOrder, money, packCount, PACKS, product, PRODUCTS, totals, type Address, type Cart, type Speed } from '../shop.ts'
 import { photo } from '../stage-ref.ts'
-import { changeQty, EMPTY, get, set, useSample, useShop } from '../store.ts'
+import { changeQty, EMPTY, get, parse, set, useHash, useSample, useShop } from '../store.ts'
 
 /** The packets that stand in the box being filled right now. */
 const boxed = (c: Cart) => { const all = PACKS.flatMap(p => Array<string>(c[p.id] ?? 0).fill(p.id)), full = Math.floor(all.length / BOX) * BOX; return (all.length > full ? all.slice(full) : all.slice(-BOX)).join(',') }
@@ -38,18 +38,20 @@ function Sums({ cart, speed }: { cart: Cart; speed: Speed }) {
 const FIELDS: [keyof Address, string, string, string][] = [['name', 'Full name', 'name', 'text'], ['email', 'Email', 'email', 'email'], ['street', 'Street and number', 'street-address', 'text'], ['city', 'Town or city', 'address-level2', 'text'], ['postcode', 'Postcode', 'postal-code', 'text']]
 export function Checkout() {
   // Placing the order empties the cart and the address at once. `sent` is what was ordered, so the form does not flash empty while the page changes.
-  const live = useShop(), sent = useRef<typeof live | null>(null), { cart, address: a, speed, pay } = sent.current ?? live, [tried, setTried] = useState(false), errors = tried ? checkAddress(a) : {}, form = useRef<HTMLFormElement>(null), t = totals(cart, speed)
+  const live = useShop(), hash = useHash(), [sent, setSent] = useState<typeof live | null>(null), { cart, address: a, speed, pay } = sent ?? live, [tried, setTried] = useState(false), errors = tried ? checkAddress(a) : {}, form = useRef<HTMLFormElement>(null), t = totals(cart, speed)
+  // Back or a new link can return before the outgoing form has unmounted.
+  useLayoutEffect(() => { if (sent && parse(hash).page === 'checkout') setSent(null) }, [hash, sent])
   if (!count(cart)) return <section className="cart"><div className="words"><h1>Your cart is empty</h1><a className="loud" href="#/shop"><span>Pick a flavour</span></a></div></section>
   const put = (k: keyof Address, v: string) => set({ address: { ...get().address, [k]: k === 'email' ? v : v.slice(0, 120) } })
   const send = (e: FormEvent) => {
-    e.preventDefault(); if (sent.current) return
-    const wrong = Object.keys(checkAddress(a)); setTried(true)
+    e.preventDefault(); if (sent || !count(get().cart)) return
+    const wrong = Object.keys(checkAddress(a)); setTried(!!wrong.length)
     if (wrong.length) { form.current!.querySelector<HTMLElement>(`[name="${wrong[0]}"]`)?.focus(); return }
-    sent.current = live; set({ order: makeOrder(cart, speed, Date.now(), Math.random()), cart: {}, address: EMPTY, speed: 'standard', pay: 'card' }); location.replace('#/order')
+    setSent(live); set({ order: makeOrder(cart, speed, Date.now(), Math.random()), cart: {}, address: EMPTY, speed: 'standard', pay: 'card' }); location.replace('#/order')
   }
   return (
     <section className="cart checkout">
-      <form className="words" ref={form} onSubmit={send} noValidate>
+      <form className="words" ref={form} inert={!!sent} onSubmit={send} noValidate>
         <h1>Checkout</h1>
         <p className="notice">Demo checkout: no payment is taken and your details are not saved.<button type="button" className="quiet" onClick={useSample}><span>Use sample details</span></button></p>
         <fieldset><legend>Deliver to</legend><div className="fields">

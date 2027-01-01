@@ -31,6 +31,19 @@ export function App() {
 
   useEffect(() => { void startStage(canvas.current!) }, [])
   useEffect(() => {
+    const stop = () => {
+      if (!reducedMotion.matches) return
+      // CSS duration changes do not stop a transition already in progress.
+      // The curtain has its own callback to reveal the latest destination.
+      for (const animation of document.getAnimations()) {
+        const effect = animation.effect as KeyframeEffect | null
+        if (effect && effect.target !== curtain.current && Number.isFinite(effect.getComputedTiming().endTime)) animation.finish()
+      }
+    }
+    reducedMotion.addEventListener('change', stop)
+    return () => reducedMotion.removeEventListener('change', stop)
+  }, [])
+  useEffect(() => {
     history.scrollRestoration = 'manual'; shownEntry.current = entry.current = entryOf(history.state) || nameEntry()
     // Following a link is a popstate too. Only an entry that already has a name was reached with Back or Forward.
     const f = () => {
@@ -51,14 +64,32 @@ export function App() {
     busy.current = true; scrolls.set(shownEntry.current, scrollY)
     const swap = () => { at.current = latest.current.hash; shownEntry.current = entry.current; setShown(latest.current.route); setLeaving(false) }
     const el = curtain.current!, calm = reducedMotion.matches, soft = together(shown, latest.current.route)
-    if (calm || soft) { setLeaving(true); setTimeout(() => { busy.current = false; swap() }, calm ? 0 : 120); return }
+    if (calm) { busy.current = false; swap(); return }
+    let timer: number, move: Animation | undefined
+    const release = () => {
+      reducedMotion.removeEventListener('change', skip)
+      el.hidden = true; busy.current = false
+    }
+    const skip = () => {
+      if (!reducedMotion.matches) return
+      clearTimeout(timer)
+      if (move) { move.onfinish = null; move.cancel(); stageRef.current?.begin() }
+      release(); swap()
+    }
+    reducedMotion.addEventListener('change', skip)
+    if (soft) { setLeaving(true); timer = window.setTimeout(() => { release(); swap() }, 120); return }
     stageRef.current?.hold(); el.hidden = false
-    el.animate([{ transform: 'translateY(105%)' }, { transform: 'translateY(0)' }], { duration: 340, easing: 'cubic-bezier(.5,.05,.7,1)', fill: 'forwards' }).finished.then(() => {
-      swap(); setTimeout(() => {
+    move = el.animate([{ transform: 'translateY(105%)' }, { transform: 'translateY(0)' }], { duration: 340, easing: 'cubic-bezier(.5,.05,.7,1)', fill: 'forwards' })
+    move.onfinish = () => {
+      swap(); timer = window.setTimeout(() => {
         stageRef.current?.begin()
-        el.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-105%)' }], { duration: 430, easing: 'cubic-bezier(.35,0,.25,1)', fill: 'forwards' }).finished.then(() => { el.hidden = true; busy.current = false; if (viewKey(latest.current.route) !== viewKey(parse(at.current))) setShown(r => ({ ...r })) })
+        move = el.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-105%)' }], { duration: 430, easing: 'cubic-bezier(.35,0,.25,1)', fill: 'forwards' })
+        move.onfinish = () => {
+          release()
+          if (viewKey(latest.current.route) !== viewKey(parse(at.current))) setShown(r => ({ ...r }))
+        }
       }, 60)
-    })
+    }
   }, [same, hash, shown])
 
   const key = viewKey(view), first = useRef(true)

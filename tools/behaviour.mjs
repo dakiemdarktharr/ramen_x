@@ -31,6 +31,23 @@ const atRest = async (p, s) => { let was = await look(p, s); for (let i = 0; i <
 const noodles = a => { let n = 0; for (let i = 0; i < a.length / 2; i += 4) if (a[i] > 215 && a[i + 1] > 110 && a[i + 2] < 150) n++; return n }
 const models = p => p.waitForFunction(() => document.documentElement.dataset.models === 'on', null, { timeout: 60000 })
 const end = async (ok, p, name) => { ok(!p.bad.length, `${name}: clean console`, p.bad.join(' | ')); await p.context().close() }
+// Hold model time inside a movement, even on a slow graphics card. Browser frames still run normally.
+const motionProbe = () => {
+  const raf = window.requestAnimationFrame.bind(window), gl = WebGL2RenderingContext.prototype, draw = gl.drawElements
+  window.draws = 0
+  gl.drawElements = function (...args) { window.draws++; return draw.apply(this, args) }
+  window.requestAnimationFrame = fn => raf(t => fn(window.modelTime ?? t))
+  window.afterFrames = async n => {
+    for (let i = 0; i < n; i++) await new Promise(raf)
+    return window.draws
+  }
+}
+const interrupt = async (ok, p, label) => {
+  await p.emulateMedia({ reducedMotion: 'reduce' })
+  await p.waitForFunction(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const counts = await p.evaluate(async () => [await window.afterFrames(3), await window.afterFrames(5)])
+  ok(counts[0] > 0 && counts[0] === counts[1], label + ' comes to rest on reduction', counts)
+}
 const parts = {
   async 'buying with only a mouse'(ok) {
     const p = await open(); await press(p, '.flavours button:nth-child(3)'); await settle(p); ok(/Crab/.test(await text(p, '.pick .name')), 'flavour changes'); await press(p, '.pick .loud'); await p.waitForTimeout(900); ok(await cartN(p) === '1', 'hero adds')
@@ -609,6 +626,174 @@ const parts = {
     await turn()
     ok(await spinning(), 'disabling reduced motion lets the bowl spin again')
     await end(ok, p, 'motion during a turn')
+  },
+  async 'returning to a submitted checkout'(ok) {
+    for (const back of [false, true]) {
+      const p = await open('#/checkout', { query: '?flat', reducedMotion: 'no-preference' }, { 'hup:cart:1': '{"bowl":1}' })
+      if (back) {
+        await p.evaluate(() => { location.hash = '#/checkout?again' })
+        await settle(p)
+      }
+      await p.click('.notice .quiet')
+      const order = await p.evaluate(async back => {
+        document.querySelector('.checkout .loud').click()
+        await new Promise(resolve => setTimeout(resolve, 30))
+        if (back) history.back()
+        else location.hash = '#/checkout'
+        return localStorage['hup:order:1']
+      }, back)
+      await settle(p)
+      const how = back ? 'Back' : 'link'
+      ok(order && p.url().endsWith('#/checkout') && await cartN(p) === '0' && await h1(p) === 'Your cart is empty' && !await p.locator('.checkout').count(), how + ' cannot bring back the submitted form', await h1(p))
+      await p.evaluate(() => { localStorage['hup:cart:1'] = '{"bowl":2}'; dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })) })
+      await p.waitForSelector('.checkout')
+      ok(await p.inputValue('[name=email]') === '' && await p.inputValue('[name=city]') === '' && await cartN(p) === '2', how + ' starts the new cart with blank details')
+      await p.click('.notice .quiet'); await p.fill('[name=city]', 'Demo City')
+      ok(await p.inputValue('[name=city]') === 'Demo City', how + ' allows editing again')
+      await p.click('.checkout .loud'); await settle(p)
+      ok(await h1(p) === 'Order placed' && await cartN(p) === '0' && await p.evaluate(order => localStorage['hup:order:1'] !== order && !/rivera|kettle|demo city/i.test(JSON.stringify(localStorage)), order), how + ' accepts a fresh sample order')
+      await end(ok, p, how + ' after submission')
+    }
+  },
+  async 'interrupting a packet and a flavour change'(ok) {
+    const p = await open('#/shop', { reducedMotion: 'no-preference', init: motionProbe })
+    await models(p)
+    await p.evaluate(() => { window.modelTime = performance.now(); document.querySelector('[data-cell=burnt-garlic] a').click() })
+    await p.waitForSelector('.item')
+    await p.evaluate(async () => { await window.afterFrames(2); window.modelTime += 100; await window.afterFrames(2) })
+    await interrupt(ok, p, 'the packet moving to the product page')
+    ok(await p.evaluate(() => !document.querySelector('.ground').getAnimations().some(a => a.playState === 'running')), 'the interrupted page backdrop has finished changing')
+    const early = await look(p, '.item .main')
+    await p.evaluate(async () => { window.modelTime += 1000; await window.afterFrames(4) })
+    const late = await look(p, '.item .main')
+    ok(apart(early, late) < 1, 'the packet is already at the destination', apart(early, late))
+    await p.click('.pill.home'); await settle(p)
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await p.evaluate(async () => {
+      document.querySelector('.flavours button:nth-child(3)').click()
+      await window.afterFrames(3); window.modelTime += 300; await window.afterFrames(2)
+    })
+    await interrupt(ok, p, 'the new flavour and noodle letters')
+    ok(/Crab/.test(await text(p, '.pick .name')), 'the selected flavour is kept')
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    const resumed = await p.evaluate(async () => [await window.afterFrames(3), await window.afterFrames(5)])
+    ok(resumed[0] === resumed[1], 'restoring motion does not replay the old flavour change', resumed)
+    await end(ok, p, 'interrupted models')
+  },
+  async 'interrupting the curtain and shop effects'(ok) {
+    const p = await open('#/shop', { query: '?flat', reducedMotion: 'no-preference', init: () => {
+      const animate = Element.prototype.animate
+      window.moves = []
+      Element.prototype.animate = function (...args) {
+        const animation = animate.apply(this, args)
+        if (this.matches('.cartlink, .cell, .curtain')) {
+          window.moves.push(animation)
+          if (!this.matches('.curtain') || window.moves.length === window.hold) animation.pause()
+        }
+        return animation
+      }
+    } })
+    const reduce = async () => {
+      await p.emulateMedia({ reducedMotion: 'reduce' })
+      await p.waitForFunction(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+      await p.evaluate(async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame) })
+    }
+    const restore = async () => {
+      await p.evaluate(() => { window.hold = 0; for (const a of window.moves) if (a.playState === 'paused') a.finish() })
+      await settle(p); await p.evaluate(() => { window.moves = [] })
+      // Let existing media queries deliver the change before starting the next transition.
+      await p.emulateMedia({ reducedMotion: 'no-preference' })
+      await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+    }
+    await p.click('[data-cell=burnt-garlic] .add')
+    await p.click('.filters a[href$=vegan]')
+    await p.waitForFunction(() => window.moves.length > 1)
+    await reduce()
+    ok(await p.evaluate(() => window.moves.every(a => a.playState === 'finished' || a.playState === 'idle')), 'the cart bump and filter slides stop')
+    await restore()
+    for (const hold of [1, 2]) {
+      await p.evaluate(hold => { window.hold = hold; location.hash = hold === 1 ? '#/about' : '#/shop' }, hold)
+      await p.waitForFunction(hold => window.moves.length === hold, hold)
+      const target = hold === 1 ? '#/cart' : '#/about'
+      await p.evaluate(target => { location.hash = target }, target)
+      await reduce()
+      ok(await p.locator('.curtain').isHidden() && await p.locator('.on-' + target.slice(2)).count() === 1, 'the newest destination appears when interrupting curtain leg ' + hold)
+      await restore()
+      ok(await p.locator('.on-' + target.slice(2)).count() === 1 && await p.locator('.curtain').isHidden(), 'an old completion cannot replace the latest page')
+    }
+    await end(ok, p, 'interrupted page')
+  },
+  async 'interrupting a carton and a pour'(ok) {
+    const p = await open('#/cart', { reducedMotion: 'no-preference', init: motionProbe })
+    await models(p)
+    await p.evaluate(async () => { document.querySelector('.cart .quiet').click(); await window.afterFrames(2) })
+    await interrupt(ok, p, 'the packets dropping into the carton')
+    await p.click('.cart .wide'); await p.waitForSelector('.checkout')
+    await p.click('.notice .quiet')
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await p.click('.checkout .loud'); await p.waitForSelector('.placed')
+    await interrupt(ok, p, 'the closing carton')
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    const again = await p.evaluate(async () => [await window.afterFrames(3), await window.afterFrames(8)])
+    ok(again[0] === again[1], 'a sealed carton stays sealed when motion returns', again)
+    await p.click('.placed .loud'); await settle(p)
+    await p.evaluate(() => { window.clock = Date.now(); Date.now = () => window.clock })
+    await p.click('.cookpage .loud'); await p.waitForSelector('.pot.pour')
+    await interrupt(ok, p, 'the kettle')
+    ok(await h1(p) === '3:00', 'reducing motion finishes the pour and starts the wait', await h1(p))
+    await p.evaluate(() => { window.clock += 2000 }); await p.waitForTimeout(400)
+    ok(await h1(p) === '2:58', 'the three minute timer still runs', await h1(p))
+    await end(ok, p, 'carton and pour')
+  },
+  async 'interrupting hover and noodle movement'(ok) {
+    const p = await open('#/shop', { reducedMotion: 'no-preference', viewport: { width: 1280, height: 1200 }, init: motionProbe })
+    await models(p)
+    for (const id of ['burnt-garlic', 'bowl']) {
+      await p.emulateMedia({ reducedMotion: 'no-preference' })
+      await p.hover('[data-cell=' + id + ']')
+      await p.evaluate(() => window.afterFrames(2))
+      await interrupt(ok, p, 'hovering over ' + id)
+      await p.mouse.move(1, 1)
+    }
+    await p.click('nav.pill a[href="#/about"]'); await settle(p)
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await p.focus('.cuts button'); await p.evaluate(() => window.afterFrames(2))
+    await interrupt(ok, p, 'loosening a cut')
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    const cut = await p.evaluate(async () => [await window.afterFrames(3), await window.afterFrames(6)])
+    ok(cut[0] === cut[1], 'a loose cut does not bounce back when motion returns', cut)
+    await p.emulateMedia({ reducedMotion: 'reduce' })
+    await p.setViewportSize({ width: 1440, height: 900 })
+    await p.click('.pill.home'); await settle(p)
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await p.mouse.move(20, 300); await p.mouse.move(300, 300, { steps: 5 })
+    await interrupt(ok, p, 'brushing the noodle letters')
+    await p.mouse.down(); await p.mouse.move(160, 220, { steps: 4 })
+    ok(await p.evaluate(() => document.documentElement.classList.contains('pulling')), 'deliberate pulling stays available')
+    await p.mouse.up()
+    await end(ok, p, 'interrupted hover')
+  },
+  async 'interrupting page delays'(ok) {
+    for (const delay of [120, 60]) {
+      const p = await open('#/shop', { query: '?flat', reducedMotion: 'no-preference', init: () => {
+        const schedule = window.setTimeout.bind(window)
+        window.setTimeout = (fn, ms, ...args) => {
+          if (!window.delay || ms !== window.delay) return schedule(fn, ms, ...args)
+          window.delay = 0; window.waiting = true
+          return schedule(fn, 2000, ...args)
+        }
+      } })
+      await p.evaluate(ms => { window.delay = ms; location.hash = ms === 120 ? '#/shop/bowl' : '#/about' }, delay)
+      await p.waitForFunction(() => window.waiting)
+      await p.evaluate(() => { location.hash = '#/cart' })
+      await p.emulateMedia({ reducedMotion: 'reduce' })
+      await p.waitForFunction(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+      await p.evaluate(async () => { for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame) })
+      ok(await p.locator('.on-cart:not(.leaving)').count() === 1 && await p.locator('.curtain').isHidden(), 'an interrupted delay goes straight to the latest destination', delay)
+      await p.waitForTimeout(2200)
+      ok(await p.locator('.on-cart:not(.leaving)').count() === 1 && await p.locator('.curtain').isHidden(), 'the old delay has no effect', delay)
+      await end(ok, p, 'page delay')
+    }
   },
   async 'small screens'(ok) {
     const options = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }

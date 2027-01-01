@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AddButton, ground, keepFocus, say, Spot } from '../bits.tsx'
 import { pack, PACKS } from '../shop.ts'
-import { stageRef, useReady } from '../stage-ref.ts'
+import { reducedMotion, stageRef, useReady } from '../stage-ref.ts'
 import { set } from '../store.ts'
 import { photo } from '../stage-ref.ts'
 
@@ -40,12 +40,16 @@ export function CookPage({ id }: { id: string }) {
   useEffect(() => {
     if (end === null) return
     if (phase === 'pour') {
-      const t = setTimeout(() => {
-        const remaining = end - Date.now()
-        if (remaining <= 0) return finish(true)
-        setLeft(remaining); setPhase('wait')
-      }, Math.max(0, end - WAIT - Date.now()))
-      return () => clearTimeout(t)
+      const poured = () => {
+        const now = Date.now(), deadline = Math.min(end, now + WAIT)
+        if (deadline <= now) return finish(true)
+        setEnd(deadline); setLeft(deadline - now); setPhase('wait')
+      }
+      if (reducedMotion.matches) return poured()
+      const t = setTimeout(poured, Math.max(0, end - WAIT - Date.now()))
+      const skip = () => { if (reducedMotion.matches) { clearTimeout(t); poured() } }
+      reducedMotion.addEventListener('change', skip)
+      return () => { clearTimeout(t); reducedMotion.removeEventListener('change', skip) }
     }
     const tick = () => { const l = end - Date.now(); if (l <= 0) { finish(true); return } setLeft(l) }
     tick(); const t = setInterval(tick, 250); return () => clearInterval(t)
