@@ -35,8 +35,9 @@ test('the tour saves only requested pictures and still visits the pages they nee
     screenshot({ path }) { saved.push(path) },
   }
   t.mock.method(chromium, 'launch', async () => ({ newContext: () => ({ newPage: () => page }), close() {} }))
-  const args = process.argv
+  const args = process.argv, chrome = process.env.CHROME
   try {
+    process.env.CHROME = 'unused' // Do not search for a local browser before calling the mock.
     for (const names of ['home', 'label,done,placed', 'errors', 'cart']) {
       saved.length = visits.length = 0
       process.argv = [...args.slice(0, 2), '800x600', 'sample', names]
@@ -45,5 +46,9 @@ test('the tour saves only requested pictures and still visits the pages they nee
       if (names === 'label,done,placed') assert.deepEqual(visits, ['#/shop/lemongrass-beef', '#/cook', '.loud', '.cookpage .quiet', '#/checkout', '.notice .quiet', '.checkout .loud'])
       if (names === 'errors') assert.deepEqual(visits, ['#/checkout', '.checkout .loud'])
     }
-  } finally { process.argv = args }
+  } finally {
+    process.argv = args
+    if (chrome === undefined) delete process.env.CHROME
+    else process.env.CHROME = chrome
+  }
 })
