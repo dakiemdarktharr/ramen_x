@@ -25,6 +25,27 @@ const spring = (v: { x: number; v: number }, to: number, dt: number, calm: boole
   if (calm) { v.x = to; v.v = 0; return false }
   const h = Math.min(dt, 0.033); v.v += ((to - v.x) * k - v.v * c) * h; v.x += v.v * h; return Math.abs(v.v) > 0.002 || Math.abs(to - v.x) > 0.0008 }
 
+/** A drag belongs to the pointer that started it. Releasing outside the window can
+ * leave us with no pointerup, only a blur or a move with the button already up. */
+function drag(start: (e: PointerEvent) => boolean, move: (e: PointerEvent) => void, stop: () => void) {
+  let owner: number | null = null
+  const down = (e: PointerEvent) => { if (owner === null && e.button === 0 && start(e)) owner = e.pointerId }
+  const end = () => { if (owner !== null) { owner = null; stop() } }
+  const up = (e: PointerEvent) => { if (e.pointerId === owner) end() }
+  const moving = (e: PointerEvent) => {
+    if (e.pointerId !== owner) return
+    if (e.buttons & 1) move(e)
+    else end()
+  }
+  addEventListener('pointerdown', down); addEventListener('pointermove', moving)
+  addEventListener('pointerup', up); addEventListener('pointercancel', up); addEventListener('blur', end)
+  return () => {
+    removeEventListener('pointerdown', down); removeEventListener('pointermove', moving)
+    removeEventListener('pointerup', up); removeEventListener('pointercancel', up); removeEventListener('blur', end)
+    end()
+  }
+}
+
 export class Stage {
   private st; private W = 0; private H = 0; private raf = 0; private last = 0; private slow = 0; private ratio = 2
   /** 0 is full quality, 1 is one pixel per CSS pixel, 2 is fewer and a coarse shadow. It only goes up, so a slow computer does not swing between two sizes. */
@@ -109,14 +130,25 @@ export class Stage {
     const serve = (id: string) => { spot.clear(); spot.add(dish(id)); w.setCut(findPack(id)!.cut); shown = id }
     serve(shown)
     const inWord = (x: number, y: number) => { const p = this.world(x, y); return [(p.x - cx) / unit, (p.y - cy) / unit] as const }
-    const down = (e: PointerEvent) => { if (e.button || (e.target as Element).closest('a,button,input')) return; const [x, y] = inWord(e.clientX, e.clientY + scrollY); if (e.pointerType === 'touch') { if (!stage.calm && w.near(x, y).d < 0.6) { w.brush(x, y, 6, 5); this.wake() } return } if (w.hold(x, y)) { e.preventDefault(); document.documentElement.classList.add('pulling'); this.wake() } }
-    const up = () => { if (stage.calm && w.held) w.still(); else w.drop(); document.documentElement.classList.remove('pulling'); this.wake() }
-    addEventListener('pointerdown', down); addEventListener('pointerup', up); addEventListener('pointercancel', up); addEventListener('blur', up)
+    const gone = drag(e => {
+      if ((e.target as Element).closest('a,button,input')) return false
+      const [x, y] = inWord(e.clientX, e.clientY + scrollY)
+      if (e.pointerType === 'touch') {
+        if (!stage.calm && w.near(x, y).d < 0.6) { w.brush(x, y, 6, 5); this.wake() }
+        return false
+      }
+      if (!w.hold(x, y)) return false
+      e.preventDefault(); document.documentElement.classList.add('pulling'); this.wake()
+      return true
+    }, e => w.drag(...inWord(e.clientX, e.clientY + scrollY)), () => {
+      if (stage.calm) w.still(); else w.drop()
+      document.documentElement.classList.remove('pulling'); this.wake()
+    })
     w.still()
     return {
       el, obj: g, kind: 'hero', id: '',
-      point: (x, y, vx, vy) => { const [a, b] = inWord(x, y); if (w.held) w.drag(a, b); else { if (!stage.calm && Math.abs(vx) + Math.abs(vy) > 0 && a > -1 && a < 6 && b > -1.4 && b < 2.4) w.brush(a, b, vx / unit, -vy / unit); const near = w.near(a, b).d < 0.3; this.actors.get('hero')?.el.classList.toggle('near', near) } },
-      gone: () => { removeEventListener('pointerdown', down); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); removeEventListener('blur', up); up() },
+      point: (x, y, vx, vy) => { const [a, b] = inWord(x, y); if (!w.held) { if (!stage.calm && Math.abs(vx) + Math.abs(vy) > 0 && a > -1 && a < 6 && b > -1.4 && b < 2.4) w.brush(a, b, vx / unit, -vy / unit); const near = w.near(a, b).d < 0.3; this.actors.get('hero')?.el.classList.toggle('near', near) } },
+      gone,
       frame(this: Actor, dt, now, b) {
         const want = this.el.dataset.id!, tall = 4.55
         unit = Math.min(b.w / 5.7, b.h / tall); cx = b.x - ((WORD.left + WORD.right) / 2 - 0.02) * unit; cy = b.top - (b.h - tall * unit) / 2 - 1.86 * unit
@@ -164,16 +196,17 @@ export class Stage {
   private dish(el: HTMLElement, id: string): Actor {
     const stage = this, g = new THREE.Group(), spin = new THREE.Group(); spin.add(fullBowl(findPack(id)!)); g.add(spin)
     let yaw = 0, v = 0, grab = false, px = 0; const pop = { x: this.calm ? 1 : 0, v: 0 }, t0 = performance.now() + 160
-    const down = (e: PointerEvent) => { if (e.button || !(e.target as Element).closest?.('[data-turn]')) return; grab = true; px = e.clientX; this.wake() }
-    const move = (e: PointerEvent) => {
-      if (!grab) return
+    const release = drag(e => {
+      if (!(e.target as Element).closest?.('[data-turn]')) return false
+      grab = true; px = e.clientX; this.wake()
+      return true
+    }, e => {
       const turn = (e.clientX - px) * 0.0085
       yaw += turn; px = e.clientX
       if (this.calm) this.stirred = true
       else v = turn
       this.wake()
-    }, up = () => { grab = false }
-    addEventListener('pointerdown', down); addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up)
+    }, () => { grab = false })
     const key = (e: KeyboardEvent) => {
       if (!(e.target as Element).matches?.('[data-turn]') || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
       const direction = e.key === 'ArrowLeft' ? -1 : 1
@@ -184,7 +217,7 @@ export class Stage {
     addEventListener('keydown', key)
     return {
       el, obj: g, kind: 'bowl', id,
-      gone: () => { removeEventListener('pointerdown', down); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); removeEventListener('keydown', key) },
+      gone: () => { release(); removeEventListener('keydown', key) },
       frame(dt, now, b) {
         if (stage.calm) { pop.x = 1; pop.v = v = 0 }
         const a = !stage.calm && (now > t0 ? spring(pop, 1, dt, stage.calm, 150, 15) : true)

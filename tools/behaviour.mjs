@@ -23,7 +23,7 @@ const checkOut = async (ok, p, how) => {
 /** Gives a page change its usual time, and a slow computer as long as the change is still on the screen. */
 const settle = async p => { await p.waitForTimeout(1150); await p.waitForFunction(() => document.querySelector('.curtain').hidden && !document.querySelector('main.leaving'), null, { timeout: 15000 }) }
 /** What a place on the page looks like, as a small grid of colours, once it has stopped moving. */
-const look = async (p, s) => { const png = (await p.locator(s).first().screenshot()).toString('base64'); return p.evaluate(async b => { const i = new Image(); i.src = `data:image/png;base64,${b}`; await i.decode(); const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = c.height = 24; x.imageSmoothingQuality = 'high'; x.drawImage(i, 0, 0, 24, 24); return [...x.getImageData(0, 0, 24, 24).data] }, png) }
+const look = async (p, s) => { const png = (await (typeof s === 'string' ? p.locator(s).first().screenshot() : p.screenshot({ clip: s }))).toString('base64'); return p.evaluate(async b => { const i = new Image(); i.src = `data:image/png;base64,${b}`; await i.decode(); const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = c.height = 24; x.imageSmoothingQuality = 'high'; x.drawImage(i, 0, 0, 24, 24); return [...x.getImageData(0, 0, 24, 24).data] }, png) }
 /** The difference between two looks: 0 is the same, 255 is black against white. */
 const apart = (a, b) => Math.round(a.reduce((n, v, i) => n + Math.abs(v - b[i]), 0) / a.length * 1.333 * 10) / 10
 const atRest = async (p, s) => { let was = await look(p, s); for (let i = 0; i < 40; i++) { await p.waitForTimeout(500); const now = await look(p, s); if (apart(was, now) < 0.2) return now; was = now } throw new Error(`${s} never came to rest`) }
@@ -482,7 +482,7 @@ const parts = {
         const draws = async n => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame); return window.draws }
         const start = window.draws
         if (input === 'drag') {
-          for (const [type, clientX] of [['pointerdown', 300], ['pointermove', 320], ['pointerup', 320]]) el.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX }))
+          for (const [type, clientX] of [['pointerdown', 300], ['pointermove', 320], ['pointerup', 320]]) el.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX, buttons: type === 'pointerup' ? 0 : 1 }))
         } else el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: input }))
         return [start, await draws(2), await draws(6)]
       }, input)
@@ -802,6 +802,90 @@ const parts = {
       ok(await p.locator('.on-cart:not(.leaving)').count() === 1 && await p.locator('.curtain').isHidden(), 'the old delay has no effect', delay)
       await end(ok, p, 'page delay')
     }
+  },
+  async 'visible focus rings'(ok) {
+    const p = await open('#/shop', { query: '?flat', reducedMotion: 'reduce' })
+    // Compare the same strip across the top edge with and without focus. A computed
+    // outline can be completely invisible if its colour is the surrounding ground.
+    const ring = async (selector, edge = selector) => {
+      if (!await tabTo(p, selector)) return ok(false, 'Tab reaches ' + selector)
+      const box = p.locator(edge)
+      await box.evaluate(el => el.scrollIntoView({ block: 'center' }))
+      const r = await box.boundingBox()
+      const clip = { x: Math.floor(r.x + r.width / 2) - 12, y: Math.floor(r.y) - 8, width: 24, height: 16 }
+      const focused = await look(p, clip)
+      await p.locator(selector).evaluate(el => el.blur())
+      const change = apart(focused, await look(p, clip))
+      ok(change > 8, 'Tab visibly marks ' + selector, change)
+      await p.focus(selector)
+    }
+    await ring('nav.pill a[aria-current]')
+    await ring('.cartlink')
+    await ring('.filters a[aria-current]')
+    await ring('[data-cell=burnt-garlic] .add')
+    await p.keyboard.press('Enter')
+    await ring('[data-cell=bowl] a', '[data-cell=bowl]')
+    await p.click('.cartlink')
+    await p.waitForSelector('.cart .loud.wide')
+    await p.locator('.ground').evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+    await ring('.cart .loud.wide')
+    await end(ok, p, 'focus rings')
+  },
+  async 'ending a drag'(ok) {
+    const p = await open('#/shop/burnt-garlic', { reducedMotion: 'reduce' })
+    await models(p)
+    const send = (type, x, id = 1, buttons = 1) => p.locator('.turn').evaluate((el, args) => {
+      const [type, clientX, pointerId, buttons] = args
+      el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'mouse', clientX, pointerId, buttons }))
+    }, [type, x, id, buttons])
+    const picture = async () => {
+      await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      return look(p, '.turn')
+    }
+    const same = async (before, why) => ok(apart(before, await picture()) < 0.2, why)
+    const before = await picture()
+    await send('pointerdown', 100)
+    await send('pointermove', 200)
+    const turned = await picture()
+    ok(apart(before, turned) > 0.5, 'the first pointer turns the bowl')
+    await send('pointerdown', 200, 2)
+    await send('pointermove', 300, 2)
+    await same(turned, 'another pointer cannot take over')
+    await send('pointercancel', 300, 2, 0)
+    const second = await picture()
+    await send('pointermove', 400)
+    ok(apart(second, await picture()) > 0.5, 'cancelling another pointer leaves the drag active')
+    await send('pointerup', 400, 1, 0)
+    for (const stop of ['blur', 'pointercancel', 'pointerup', 'released outside']) {
+      await send('pointerdown', 100)
+      await send('pointermove', 150)
+      const held = await picture()
+      if (stop === 'blur') await p.evaluate(() => { dispatchEvent(new Event('blur')); dispatchEvent(new Event('focus')) })
+      else if (stop !== 'released outside') await send(stop, 150, 1, 0)
+      await send('pointermove', 250, 1, stop === 'blur' ? 1 : 0)
+      await send('pointermove', 350)
+      await same(held, stop + ' ends the drag')
+      await send('pointerup', 350, 1, 0)
+    }
+    await end(ok, p, 'bowl drag')
+    const q = await open('#/', { reducedMotion: 'reduce' })
+    await models(q)
+    const held = await q.locator('.word').evaluate(el => {
+      const fire = (type, pointerId, buttons) => el.dispatchEvent(new PointerEvent(type, {
+        pointerType: 'mouse', pointerId, bubbles: true, buttons, clientX: 300, clientY: 300,
+      }))
+      const pulling = () => document.documentElement.classList.contains('pulling')
+      fire('pointerdown', 1, 1)
+      const start = pulling()
+      fire('pointerup', 2, 0)
+      const other = pulling()
+      fire('pointerdown', 1, 1)
+      fire('pointermove', 1, 0)
+      return [start, other, pulling()]
+    })
+    ok(held[0] && held[1], 'a second pointer cannot release the letters', held)
+    ok(held[0] && !held[2], 'the letters let go when the button is up', held)
+    await end(ok, q, 'letter drag')
   },
   async 'small screens'(ok) {
     const options = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
